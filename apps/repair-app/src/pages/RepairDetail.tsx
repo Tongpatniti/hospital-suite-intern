@@ -27,6 +27,7 @@ import { AttachmentGallery, AttachmentPicker, type Attachment } from '../compone
 import { uploadPrepared, type PreparedFile } from '../lib/upload';
 import { useAuth } from '../contexts/AuthContext';
 import { ExternalFields, ExternalSummary, PartsForm, PartsTable, type External, type Part } from '../components/StepForms';
+import { PurchaseOrderFormFrame } from '../components/PurchaseOrderFormFrame';
 import { emptyExternal, emptyPart, filledParts, partsReady, todayLocal, type ExternalForm, type PartRow } from '../lib/stepForms';
 
 interface History {
@@ -399,6 +400,7 @@ const RepairDetail: React.FC = () => {
   const coTechIds = new Set(t.co_technicians.map((c) => c.person_id));
   const transferCandidates = techs.filter((p) => p.person_id !== t.assignee_id);
   const coTechCandidates = techs.filter((p) => p.person_id !== t.assignee_id && !coTechIds.has(p.person_id));
+  const pendingPo = [...t.purchase_orders].reverse().find((po) => po.status === 'PENDING') || null;
 
   return (
     <div className="space-y-4">
@@ -729,8 +731,11 @@ const RepairDetail: React.FC = () => {
       </Dialog>
 
       <Dialog open={!!action} onOpenChange={(o) => !o && setAction(null)}>
-        <DialogContent className={kind === 'parts' ? 'sm:max-w-3xl' : 'sm:max-w-lg'}>
-          <DialogHeader><DialogTitle>{kind === 'confirm' ? 'ยืนยันเปลี่ยนสถานะ' : action?.label}</DialogTitle></DialogHeader>
+        <DialogContent
+          overlayClassName={kind === 'po' || t.status === 'PO_PENDING' ? 'bg-slate-900/30 backdrop-blur-[1px]' : undefined}
+          className={kind === 'parts' ? 'sm:max-w-3xl' : kind === 'po' || t.status === 'PO_PENDING' ? 'sm:max-w-[1000px]' : 'sm:max-w-lg'}
+        >
+          <DialogHeader className="border-b border-slate-200 pb-4"><DialogTitle>{kind === 'confirm' && !(t.status === 'PO_PENDING') ? 'ยืนยันเปลี่ยนสถานะ' : action?.label}</DialogTitle></DialogHeader>
           <div className="max-h-[70vh] space-y-3 overflow-y-auto py-2 pr-1">
             {kind === 'confirm' && action && (
               <p className="text-sm text-slate-700">
@@ -760,15 +765,24 @@ const RepairDetail: React.FC = () => {
             )}
             {kind === 'parts' && <PartsForm rows={partRows} onChange={setPartRows} />}
             {kind === 'po' && (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <Label htmlFor="poNo">เลขที่ใบสั่งซื้อ PO *</Label>
-                  <Input id="poNo" value={poNo} onChange={(e) => setPoNo(e.target.value)} />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="poDate">วันที่ PO</Label>
-                  <Input id="poDate" type="date" value={poDate} max={todayLocal()} onChange={(e) => setPoDate(e.target.value)} />
-                </div>
+              <div className="space-y-2">
+                <p className="text-sm text-slate-600">
+                  กรอกเลขที่ PO วันที่ และรายการในเอกสารด้านล่างได้ตามต้องการ แล้วกดพิมพ์/บันทึก PDF จากแถบเครื่องมือของเอกสาร
+                </p>
+                <PurchaseOrderFormFrame
+                  ticketNo={t.ticket_no}
+                  onPoNoChange={setPoNo}
+                  onPoDateChange={setPoDate}
+                />
+              </div>
+            )}
+            {t.status === 'PO_PENDING' && pendingPo
+              && (action?.code === 'PO_APPROVED' || action?.code === 'PART_APPROVAL') && (
+              <div className="space-y-2">
+                <p className="text-sm text-slate-600">
+                  ตรวจสอบใบสั่งซื้อด้านล่างก่อน{action.code === 'PO_APPROVED' ? 'อนุมัติ' : 'ไม่อนุมัติ'} — พิมพ์/บันทึก PDF ได้จากแถบเครื่องมือของเอกสาร
+                </p>
+                <PurchaseOrderFormFrame ticketNo={t.ticket_no} />
               </div>
             )}
             {kind === 'extRequest' && <ExternalFields step="request" form={extForm} onChange={setExtForm} />}
@@ -781,7 +795,7 @@ const RepairDetail: React.FC = () => {
             )}
             {kind === 'extSend' && <ExternalFields step="send" form={extForm} onChange={setExtForm} />}
             {kind === 'extReceive' && <ExternalFields step="receive" form={extForm} onChange={setExtForm} />}
-            {(kind !== 'confirm' || action?.code === 'DISPOSAL') && (
+            {kind !== 'po' && (kind !== 'confirm' || action?.code === 'DISPOSAL') && (
               <div className="space-y-1">
                 <Label htmlFor="remark">
                   {kind === 'cancel' ? 'เหตุผลที่ยกเลิก (บังคับ)'
