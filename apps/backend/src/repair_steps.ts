@@ -339,7 +339,18 @@ export async function applyStepData(
         WHERE external_id = $3`,
       [vendor.slice(0, 255), quoted, e.external_id]
     );
-    return { vendor_name: vendor, quoted_price: quoted };
+    // พัสดุตรวจเช็ค/แก้ไขสถานะประกันจากข้อมูลที่ช่างส่งมา (ถ้าส่งมา)
+    if (typeof ext.is_warranty === 'boolean') {
+      await client.query(
+        `UPDATE repair_externals SET is_warranty = $1 WHERE external_id = $2`,
+        [ext.is_warranty, e.external_id]
+      );
+      await client.query(
+        `UPDATE repair_tickets SET is_warranty = $1 WHERE ticket_id = $2`,
+        [ext.is_warranty, t.ticket_id]
+      );
+    }
+    return { vendor_name: vendor, quoted_price: quoted, is_warranty: typeof ext.is_warranty === 'boolean' ? ext.is_warranty : (e.is_warranty === true) };
   }
 
   if (toStatus === 'EXT_PRICE_APPROVED' || (t.status === 'EXT_PRICE_PENDING' && toStatus === 'EXT_APPROVAL')) {
@@ -502,11 +513,8 @@ export function repairStepRoutes(app: Express) {
       if (!u) throw new HttpError(401, 'ไม่พบผู้ใช้งาน');
       const { rows } = await mtpPool.query(
         `SELECT name FROM (
-           SELECT vendor_name AS name, COUNT(*)::int AS n FROM repair_externals
-            WHERE vendor_name IS NOT NULL AND vendor_name <> '' GROUP BY vendor_name
-           UNION ALL
-           SELECT suggested_vendor AS name, COUNT(*)::int AS n FROM repair_externals
-            WHERE suggested_vendor IS NOT NULL AND suggested_vendor <> '' GROUP BY suggested_vendor
+           SELECT o.name AS name, 1::int AS n FROM organizations o
+            WHERE o.type = 'vendor' AND o.is_active = TRUE
          ) v
          GROUP BY name ORDER BY SUM(n) DESC, name LIMIT 200`
       );

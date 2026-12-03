@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '@repo/ui/button';
@@ -33,6 +33,7 @@ const MainLayout: React.FC = () => {
   const [notes, setNotes] = useState<Notification[]>([]);
   const [unread, setUnread] = useState(0);
   const [showNotes, setShowNotes] = useState(false);
+  const notesRef = useRef<HTMLDivElement>(null);
 
   const submitItems: NavItem[] = TYPE_ORDER.filter((t) => canRequestType(hasPermission, t))
     .map((t) => ({ label: `แจ้งซ่อม${SHORT_LABEL[t]}`, icon: TYPE_ICON[t], path: '/repairs/new', query: `?type=${t}` }));
@@ -63,6 +64,17 @@ const MainLayout: React.FC = () => {
     setShowNotes((v) => !v);
     if (unread > 0) api.post('/api/repair-notifications/read').then(() => setUnread(0)).catch(() => undefined);
   };
+
+  useEffect(() => {
+    if (!showNotes) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (notesRef.current && !notesRef.current.contains(e.target as Node)) {
+        setShowNotes(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showNotes]);
 
   const handleLogout = () => {
     logout();
@@ -131,7 +143,7 @@ const MainLayout: React.FC = () => {
       </aside>
       <main className="flex-1 overflow-y-auto">
         <div className="sticky top-0 z-20 flex justify-end border-b bg-white/90 px-6 py-2 backdrop-blur">
-          <div className="relative">
+          <div className="relative" ref={notesRef}>
             <button onClick={openNotes} className="relative rounded-full p-2 text-slate-600 hover:bg-slate-100" aria-label="การแจ้งเตือน">
               <Bell size={20} />
               {unread > 0 && (

@@ -337,6 +337,17 @@ export function repairRoutes(app: Express) {
       if (!brand) throw new HttpError(400, 'กรุณาระบุยี่ห้อ');
 
       const result = await withTx({ userId: u.person_id, ip: clientIp(req) }, async (client) => {
+        // บังคับตรวจรับ+ให้คะแนนใบ DONE ก่อนแจ้งซ่อมใหม่
+        const pendingAcc = await client.query(
+          `SELECT ticket_id, ticket_no FROM repair_tickets WHERE requester_id = $1 AND status = 'DONE' ORDER BY created_date`,
+          [u.person_id]
+        );
+        if (pendingAcc.rows.length > 0) {
+          throw new HttpError(409, 'กรุณาตรวจรับและให้คะแนนใบซ่อมที่เสร็จแล้วก่อนแจ้งซ่อมใหม่', {
+            code: 'PENDING_ACCEPTANCE',
+            pending_tickets: pendingAcc.rows,
+          });
+        }
         let asset: Record<string, unknown> | null = null;
         if (asset_id) {
           const a = await client.query(

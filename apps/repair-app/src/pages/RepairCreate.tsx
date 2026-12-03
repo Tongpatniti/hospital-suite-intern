@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '@repo/ui/button';
 import { Input } from '@repo/ui/input';
@@ -55,6 +55,13 @@ const RepairCreate: React.FC = () => {
   const [dupReason, setDupReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [files, setFiles] = useState<PreparedFile[]>([]);
+  const [pendingAcceptance, setPendingAcceptance] = useState<OpenTicket[]>([]);
+
+  useEffect(() => {
+    api.get('/api/repairs', { params: { scope: 'my_requests', status: 'DONE' } })
+      .then((res) => setPendingAcceptance(res.data.data || []))
+      .catch(() => setPendingAcceptance([]));
+  }, []);
 
   const requestTypes = (Object.keys(ASSET_TYPE_LABEL) as AssetType[]).filter((t) => canRequestType(hasPermission, t));
   const visibleAssets = urlType ? assets.filter((a) => a.asset_type === urlType) : assets;
@@ -130,8 +137,14 @@ const RepairCreate: React.FC = () => {
       toast({ title: `สร้างใบแจ้งซ่อม ${created.ticket_no} แล้ว` });
       navigate(`/repairs/${created.ticket_id}`);
     } catch (err) {
-      const data = (err as { response?: { data?: { code?: string; open_tickets?: OpenTicket[] } } }).response?.data;
+      const data = (err as { response?: { data?: { code?: string; open_tickets?: OpenTicket[]; pending_tickets?: { ticket_id: number; ticket_no: string }[] } } }).response?.data;
       if (data?.code === 'OPEN_TICKET_EXISTS' && data.open_tickets) setOpenTickets(data.open_tickets);
+      if (data?.code === 'PENDING_ACCEPTANCE' && data.pending_tickets) {
+        setPendingAcceptance(data.pending_tickets.map((t) => ({
+          ticket_id: t.ticket_id, ticket_no: t.ticket_no, status: 'DONE', title: '', description: null,
+          created_date: '', requester_name: '',
+        })));
+      }
       toast({ title: errorMessage(err, 'สร้างใบแจ้งซ่อมไม่สำเร็จ'), variant: 'destructive' });
     } finally {
       setSaving(false);
@@ -146,6 +159,25 @@ const RepairCreate: React.FC = () => {
         </h1>
         <p className="text-sm text-slate-500">ระบบจะตรวจว่าเครื่องนี้มีใบซ่อมที่ยังไม่ปิดหรือไม่ก่อนส่ง</p>
       </div>
+      {pendingAcceptance.length > 0 && (
+        <div className="space-y-3 rounded-lg border border-amber-400 bg-amber-50 p-4">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+            <div>
+              <p className="font-semibold text-amber-900">คุณมีใบซ่อมที่เสร็จแล้วรอตรวจรับ+ให้คะแนน</p>
+              <p className="text-sm text-amber-900/80">กรุณาตรวจรับและให้คะแนนก่อนแจ้งซ่อมใหม่</p>
+            </div>
+          </div>
+          <ul className="space-y-1 text-sm">
+            {pendingAcceptance.map((t) => (
+              <li key={t.ticket_id}>
+                <Link to={`/repairs/${t.ticket_id}`} className="font-mono text-teal-700 hover:underline">{t.ticket_no}</Link>
+                {t.title ? ` · ${t.title}` : ''}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <Card>
         <CardContent className="p-5">
           <form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
@@ -248,7 +280,7 @@ const RepairCreate: React.FC = () => {
               <AttachmentPicker files={files} onChange={setFiles} />
             </div>
             <div className="flex gap-2 md:col-span-2">
-              <Button type="submit" disabled={saving} className="bg-teal-700 hover:bg-teal-800">
+              <Button type="submit" disabled={saving || pendingAcceptance.length > 0} className="bg-teal-700 hover:bg-teal-800">
                 {saving ? 'กำลังส่ง...' : 'ส่งใบแจ้งซ่อม'}
               </Button>
               <Button type="button" variant="outline" onClick={() => navigate(-1)}>ยกเลิก</Button>

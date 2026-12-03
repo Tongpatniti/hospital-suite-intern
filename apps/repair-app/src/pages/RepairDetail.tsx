@@ -227,7 +227,15 @@ const RepairDetail: React.FC = () => {
     setCloseResult('REPAIRED');
     setStepFiles([]);
     setPartRows([emptyPart()]);
-    setExtForm(emptyExternal());
+    const ef = emptyExternal();
+    if (a.code === 'EXT_PRICE_PENDING' && t) {
+      const lastExt = t.externals && t.externals.length ? t.externals[t.externals.length - 1] : null;
+      if (lastExt) {
+        ef.is_warranty = !!lastExt.is_warranty;
+        if (!ef.vendor_name && lastExt.suggested_vendor) ef.vendor_name = lastExt.suggested_vendor;
+      }
+    }
+    setExtForm(ef);
     setExpectedDays('');
   };
 

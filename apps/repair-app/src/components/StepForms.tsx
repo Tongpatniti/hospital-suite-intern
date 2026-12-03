@@ -136,7 +136,7 @@ export function PartsTable({ ticketId, parts, attachments, canEditPrice, onSaved
                 <div className="text-xs text-slate-500">{[p.part_no, p.note].filter(Boolean).join(' · ') || '–'}</div>
                 {photosOf(p.part_id).length > 0 && (
                   <div className="mt-1 max-w-[16rem]">
-                    <AttachmentGallery ticketId={ticketId} items={photosOf(p.part_id)} compact />
+                    <AttachmentGallery ticketId={ticketId} items={photosOf(p.part_id)} compact large />
                   </div>
                 )}
               </TableCell>
@@ -188,21 +188,60 @@ export interface External {
 }
 
 
+function VendorSelect({ id, label, value, onChange, required }: { id: string; label: string; value: string; onChange: (v: string) => void; required?: boolean }) {
+  const [vendors, setVendors] = useState<string[]>([]);
+  const [other, setOther] = useState(false);
+  useEffect(() => {
+    api.get('/api/repair-vendors').then((r) => {
+      const list = (r.data?.data || []) as string[];
+      setVendors(list);
+      setOther(!!value && !list.includes(value));
+    }).catch(() => { setVendors([]); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const selectValue = other ? '' : (vendors.includes(value) ? value : '');
+  return (
+    <div className="space-y-1">
+      <Label htmlFor={id}>{label}{required ? ' *' : ''}</Label>
+      <select
+        id={id}
+        className="h-10 w-full rounded-md border bg-white px-2 text-sm"
+        value={selectValue}
+        disabled={other}
+        onChange={(e) => { setOther(false); onChange(e.target.value); }}
+      >
+        <option value="">— เลือกร้าน —</option>
+        {vendors.map((v) => <option key={v} value={v}>{v}</option>)}
+      </select>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={other}
+          onChange={(e) => {
+            const checked = e.target.checked;
+            setOther(checked);
+            if (checked) {
+              if (vendors.includes(value)) onChange('');
+            } else {
+              if (!vendors.includes(value)) onChange('');
+            }
+          }}
+        />
+        อื่นๆ (พิมพ์เอง)
+      </label>
+      {other && (
+        <Input className="h-9" placeholder="พิมพ์ชื่อร้าน/บริษัท" value={value} onChange={(e) => onChange(e.target.value)} />
+      )}
+    </div>
+  );
+}
+
 export function ExternalFields({ step, form, onChange }: { step: 'request' | 'price' | 'send' | 'receive'; form: ExternalForm; onChange: (f: ExternalForm) => void }) {
   const set = <K extends keyof ExternalForm>(k: K, v: ExternalForm[K]) => onChange({ ...form, [k]: v });
-  const [vendors, setVendors] = useState<string[]>([]);
-  useEffect(() => {
-    api.get('/api/repair-vendors').then((r) => setVendors(r.data.data)).catch(() => setVendors([]));
-  }, []);
-  const vendorList = <datalist id="vendor-options">{vendors.map((v) => <option key={v} value={v} />)}</datalist>;
   if (step === 'request') {
     return (
       <div className="space-y-3">
-        <div className="space-y-1">
-          <Label htmlFor="sv">ร้านที่เสนอ (ถ้ามี)</Label>
-          <Input id="sv" list="vendor-options" placeholder="เลือกจากรายการหรือพิมพ์ใหม่" value={form.suggested_vendor} onChange={(e) => set('suggested_vendor', e.target.value)} />
-          {vendorList}
-        </div>
+        <VendorSelect id="sv" label="ร้านที่เสนอ (ถ้ามี)" value={form.suggested_vendor} onChange={(v) => set('suggested_vendor', v)} />
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={form.is_warranty} onChange={(e) => set('is_warranty', e.target.checked)} />
           อยู่ในระยะประกัน
@@ -213,14 +252,18 @@ export function ExternalFields({ step, form, onChange }: { step: 'request' | 'pr
   if (step === 'price') {
     return (
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1 sm:col-span-2">
-          <Label htmlFor="vn">ร้านที่ส่งซ่อม *</Label>
-          <Input id="vn" list="vendor-options" placeholder="เลือกจากรายการหรือพิมพ์ใหม่" value={form.vendor_name} onChange={(e) => set('vendor_name', e.target.value)} />
-          {vendorList}
+        <div className="sm:col-span-2">
+          <VendorSelect id="vn" label="ร้านที่ส่งซ่อม" value={form.vendor_name} onChange={(v) => set('vendor_name', v)} required />
         </div>
         <div className="space-y-1 sm:col-span-2">
           <Label htmlFor="qp">ราคาที่ร้านเสนอ (บาท) *</Label>
           <Input id="qp" type="number" min="0" step="0.01" value={form.quoted_price} onChange={(e) => set('quoted_price', e.target.value)} />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={form.is_warranty} onChange={(e) => set('is_warranty', e.target.checked)} />
+            อยู่ในระยะประกัน (พัสดุตรวจเช็ค/แก้ไขจากข้อมูลช่าง)
+          </label>
         </div>
       </div>
     );

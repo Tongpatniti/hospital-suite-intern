@@ -85,8 +85,8 @@ export function AttachmentPicker({
           {files.map((f) => (
             <li key={f.key} className="relative overflow-hidden rounded-md border bg-slate-50">
               {f.preview
-                ? <img src={f.preview} alt={f.file_name} className="h-24 w-full object-cover" />
-                : <div className="flex h-24 items-center justify-center text-slate-400"><FileText className="h-8 w-8" /></div>}
+                ? <img src={f.preview} alt={f.file_name} className="aspect-square w-full object-cover" />
+                : <div className="flex aspect-square items-center justify-center text-slate-400"><FileText className="h-8 w-8" /></div>}
               <div className="px-2 py-1 text-[11px]">
                 <p className="truncate">{f.file_name}</p>
                 <p className="text-slate-500">
@@ -132,8 +132,8 @@ function Thumb({ ticketId, a }: { ticketId: number; a: Attachment }) {
     return () => { if (url) URL.revokeObjectURL(url); };
   }, [ticketId, a.attachment_id, a.file_kind, a.has_thumb]);
 
-  if (a.file_kind === 'PDF') return <div className="flex h-24 items-center justify-center text-slate-400"><FileText className="h-8 w-8" /></div>;
-  return src ? <img src={src} alt={a.file_name} className="h-24 w-full object-cover" /> : <div className="h-24 animate-pulse bg-slate-100" />;
+  if (a.file_kind === 'PDF') return <div className="flex aspect-square items-center justify-center text-slate-400"><FileText className="h-8 w-8" /></div>;
+  return src ? <img src={src} alt={a.file_name} className="aspect-square w-full object-cover" /> : <div className="aspect-square animate-pulse bg-slate-100" />;
 }
 
 export function AttachmentGallery({
@@ -143,33 +143,56 @@ export function AttachmentGallery({
   canDelete,
   onDeleted,
   compact,
+  large,
 }: {
-  ticketId: number;
-  items: Attachment[];
-  currentPersonId?: number;
-  canDelete?: boolean;
-  onDeleted?: () => void;
-  compact?: boolean;
+  ticketId: number; items: Attachment[]; currentPersonId?: number; canDelete?: boolean; onDeleted?: () => void; compact?: boolean; large?: boolean;
 }) {
   const [confirmId, setConfirmId] = useState<number | null>(null);
+  const [viewUrl, setViewUrl] = useState<string | null>(null);
+  const [viewName, setViewName] = useState<string>('');
+
+  const closeView = () => {
+    if (viewUrl) URL.revokeObjectURL(viewUrl);
+    setViewUrl(null);
+    setViewName('');
+  };
+
+  useEffect(() => {
+    if (!viewUrl) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeView(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [viewUrl]);
 
   const open = async (a: Attachment) => {
-    // เปิดแท็บก่อน (กัน popup blocker) แล้วค่อยใส่ไฟล์
-    const w = window.open('', '_blank');
+    if (a.file_kind === 'PDF') {
+      // PDF เปิดแท็บใหม่
+      const w = window.open('', '_blank');
+      try {
+        const r = await api.get(`/api/repairs/${ticketId}/attachments/${a.attachment_id}`, { responseType: 'blob' });
+        const url = URL.createObjectURL(r.data);
+        if (w) {
+          w.location.replace(url);
+        } else {
+          const link = document.createElement('a');
+          link.href = url;
+          link.target = '_blank';
+          link.rel = 'noopener';
+          link.click();
+        }
+      } catch {
+        w?.close();
+      }
+      return;
+    }
+    // รูปภาพ: แสดง lightbox ในหน้าเดิม กดพื้นที่ดำ/นอกภาพเพื่อปิด
     try {
       const r = await api.get(`/api/repairs/${ticketId}/attachments/${a.attachment_id}`, { responseType: 'blob' });
       const url = URL.createObjectURL(r.data);
-      if (w) {
-        w.location.replace(url);
-      } else {
-        const link = document.createElement('a');
-        link.href = url;
-        link.target = '_blank';
-        link.rel = 'noopener';
-        link.click();
-      }
+      setViewName(a.file_name);
+      setViewUrl(url);
     } catch {
-      w?.close();
+      // ignore
     }
   };
 
@@ -185,7 +208,8 @@ export function AttachmentGallery({
   if (items.length === 0) return compact ? null : <p className="text-sm text-slate-400">ยังไม่มีไฟล์แนบ</p>;
 
   return (
-    <ul className={cn('grid gap-2', compact ? 'grid-cols-3 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-3')}>
+    <>
+    <ul className={cn('grid gap-2', large ? 'grid-cols-1' : compact ? 'grid-cols-3 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-3')}>
       {items.map((a) => {
         const deletable = canDelete && a.uploaded_by === currentPersonId && !(a.reference_type === 'STATUS');
         return (
@@ -215,5 +239,28 @@ export function AttachmentGallery({
         );
       })}
     </ul>
-  );
+    {viewUrl && (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+        onClick={closeView}
+        role="dialog"
+        aria-modal="true"
+      >
+        <img
+          src={viewUrl}
+          alt={viewName}
+          className="max-h-[90vh] max-w-[90vw] object-contain"
+          onClick={(e) => e.stopPropagation()}
+        />
+        <button
+          type="button"
+          onClick={closeView}
+          className="absolute right-4 top-4 rounded-full bg-white/90 p-2 text-slate-700 hover:text-red-600"
+          aria-label="ปิด"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+    )}
+  </>);
 }
