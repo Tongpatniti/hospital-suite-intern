@@ -549,3 +549,48 @@ COMMIT;
 --   SELECT * FROM public.repair_settings ORDER BY setting_key;
 --   SELECT * FROM public.permissions WHERE permission_key LIKE 'repair.%' ORDER BY permission_key;
 -- =================================================================
+
+-- ---------------------------------------------------------------------------
+-- 6. ใบสั่งซื้อ (PO) + รายการ/ข้อมูลร้าน (ตาม repair.sql 6.23)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.repair_purchase_orders (
+  po_id           SERIAL PRIMARY KEY,
+  ticket_id       INTEGER NOT NULL REFERENCES public.repair_tickets(ticket_id) ON DELETE CASCADE,
+  po_no           VARCHAR(100) NOT NULL,
+  po_date         DATE,
+  status          VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
+  requested_by    INTEGER REFERENCES public.person(person_id),
+  requested_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  decided_by      INTEGER REFERENCES public.person(person_id),
+  decided_at      TIMESTAMPTZ,
+  decision_remark TEXT
+);
+ALTER TABLE public.repair_purchase_orders ADD COLUMN IF NOT EXISTS supplier        VARCHAR(255);
+ALTER TABLE public.repair_purchase_orders ADD COLUMN IF NOT EXISTS supplier_address TEXT;
+ALTER TABLE public.repair_purchase_orders ADD COLUMN IF NOT EXISTS supplier_tel    VARCHAR(60);
+ALTER TABLE public.repair_purchase_orders ADD COLUMN IF NOT EXISTS ref_no          VARCHAR(100);
+ALTER TABLE public.repair_purchase_orders ADD COLUMN IF NOT EXISTS required_date   DATE;
+ALTER TABLE public.repair_purchase_orders ADD COLUMN IF NOT EXISTS credit          VARCHAR(60);
+ALTER TABLE public.repair_purchase_orders ADD COLUMN IF NOT EXISTS delivery_by     VARCHAR(100);
+ALTER TABLE public.repair_purchase_orders ADD COLUMN IF NOT EXISTS remark          TEXT;
+ALTER TABLE public.repair_purchase_orders ADD COLUMN IF NOT EXISTS discount        NUMERIC(12, 2) DEFAULT 0;
+ALTER TABLE public.repair_purchase_orders ADD COLUMN IF NOT EXISTS vat_rate        NUMERIC(5, 2) DEFAULT 0;
+ALTER TABLE public.repair_purchase_orders ADD COLUMN IF NOT EXISTS subtotal        NUMERIC(12, 2);
+ALTER TABLE public.repair_purchase_orders ADD COLUMN IF NOT EXISTS vat_amount      NUMERIC(12, 2);
+ALTER TABLE public.repair_purchase_orders ADD COLUMN IF NOT EXISTS total_amount    NUMERIC(12, 2);
+ALTER TABLE public.repair_purchase_orders ADD COLUMN IF NOT EXISTS order_by_name   VARCHAR(150);
+ALTER TABLE public.repair_purchase_orders ADD COLUMN IF NOT EXISTS approver_name   VARCHAR(150);
+ALTER TABLE public.repair_purchase_orders ADD COLUMN IF NOT EXISTS tax_id          VARCHAR(20);
+ALTER TABLE public.repair_purchase_orders ADD COLUMN IF NOT EXISTS branch          VARCHAR(100);
+
+CREATE TABLE IF NOT EXISTS public.repair_purchase_order_items (
+  po_item_id  SERIAL PRIMARY KEY,
+  po_id       INTEGER NOT NULL REFERENCES public.repair_purchase_orders(po_id) ON DELETE CASCADE,
+  line_no     INTEGER NOT NULL DEFAULT 1,
+  description VARCHAR(500) NOT NULL,
+  qty         NUMERIC(10, 2) NOT NULL DEFAULT 1 CHECK (qty > 0),
+  unit        VARCHAR(30),
+  unit_price  NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  amount      NUMERIC(12, 2) NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_repair_po_items_po ON public.repair_purchase_order_items (po_id, line_no);

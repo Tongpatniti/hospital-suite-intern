@@ -20,7 +20,7 @@ const PERMISSIONS = [
   ['repair.computer.request', 'repair', 'แจ้งซ่อมคอมพิวเตอร์'],
   ['repair.medical.request', 'repair', 'แจ้งซ่อมเครื่องมือแพทย์'],
   ['repair.general.request', 'repair', 'แจ้งซ่อมทั่วไป'],
-  ['repair.computer.tech', 'repair', 'ช่างคอมพิวเตอร์'],
+  ['repair.computer.tech', 'repair', 'IT (ช่างคอมพิวเตอร์)'],
   ['repair.medical.tech', 'repair', 'ช่างเครื่องมือแพทย์'],
   ['repair.general.tech', 'repair', 'ช่างทั่วไป'],
   ['repair.supply', 'repair', 'พัสดุ'],
@@ -34,9 +34,12 @@ const PERMISSIONS = [
 const ROLES = {
   admin: PERMISSIONS.map((p) => p[0]),
   staff: ['repair.login', 'repair.computer.request', 'repair.medical.request', 'repair.general.request'],
-  technician: ['repair.login', 'repair.computer.tech', 'repair.general.tech', 'repair.medical.tech', 'repair.computer.request'],
+  // ช่างซ่อมงานทั่วไป + เครื่องมือแพทย์ (คอมพิวเตอร์เป็นของบทบาท it)
+  technician: ['repair.login', 'repair.general.tech', 'repair.medical.tech', 'repair.computer.request'],
   supply: ['repair.login', 'repair.supply'],
-  tech2: ['repair.login', 'repair.computer.tech', 'repair.general.tech', 'repair.medical.tech'],
+  tech2: ['repair.login', 'repair.general.tech', 'repair.medical.tech'],
+  // IT ดูแลงานซ่อมคอมพิวเตอร์โดยเฉพาะ
+  it: ['repair.login', 'repair.computer.tech', 'repair.computer.request'],
   po_approver: ['repair.login', 'repair.po.approve'],
 };
 
@@ -44,6 +47,7 @@ const ROLES = {
 const USERS = [
   ['tech', 'tech123', 'กิตติ', 'ช่างไอที', 'technician'],
   ['tech2', 'tech123', 'สมชาย', 'ช่างซ่อมบำรุง 2', 'tech2'],
+  ['it', 'it123', 'ธนกร', 'ไอที', 'it'],
   ['supply', 'supply123', 'อรุณี', 'พัสดุ', 'supply'],
   ['poapprover', 'po123', 'วันดี', 'ผู้อนุมัติ PO', 'po_approver'],
 ];
@@ -81,6 +85,15 @@ async function main() {
       [key, moduleName, description]
     );
   }
+
+  // แยก IT ออกจากช่าง: สิทธิ์ซ่อมคอมพิวเตอร์เป็นของบทบาท it เท่านั้น ลบสิทธิ์เดิมที่ค้างใน technician/tech2
+  await client.query(
+    `DELETE FROM role_permissions rp
+      USING roles r, permissions p
+      WHERE rp.role_id = r.role_id AND rp.permission_id = p.permission_id
+        AND r.role_name = ANY($1) AND p.permission_key = 'repair.computer.tech'`,
+    [['technician', 'tech2']]
+  );
 
   for (const [role, keys] of Object.entries(ROLES)) {
     await client.query(
@@ -141,8 +154,9 @@ async function main() {
   console.log('\nเสร็จสิ้น! บัญชีทดสอบ:');
   console.log('  admin / admin123  (ทุกสิทธิ์รวมตั้งค่าและดูประวัติการแก้ไข)');
   console.log('  staff / staff123  (แจ้งซ่อมได้)');
-  console.log('  tech  / tech123   (ช่างทุกประเภท)');
-  console.log('  tech2 / tech123   (ช่างคอมพิวเตอร์ + ทั่วไป + เครื่องมือแพทย์ สำหรับทดสอบโอนงาน)');
+  console.log('  tech  / tech123   (ช่างซ่อมทั่วไป + เครื่องมือแพทย์)');
+  console.log('  tech2 / tech123   (ช่างทั่วไป + เครื่องมือแพทย์ สำหรับทดสอบโอนงาน)');
+  console.log('  it    / it123     (IT: ช่างซ่อมคอมพิวเตอร์)');
   console.log('  supply / supply123 (พัสดุ: รับเรื่องอะไหล่และส่งซ่อมภายนอก)');
   console.log('  poapprover / po123 (ผู้อนุมัติ PO)');
 }

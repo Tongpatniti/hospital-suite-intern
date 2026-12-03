@@ -588,3 +588,38 @@ ALTER TABLE repair_status_history ADD CONSTRAINT repair_status_history_to_status
   'PART_ARRIVED', 'WAIT_EXTERNAL', 'EXT_APPROVAL', 'EXT_PRICE_PENDING', 'EXT_PRICE_APPROVED', 'EXT_SENT',
   'EXT_RECEIVED', 'UNREPAIRABLE_CHECK', 'DISPOSAL', 'DONE', 'CLOSED', 'CANCELLED'));
 
+
+-- ---------------------------------------------------------------------------
+-- 6.23 ใบเสนอราคา/ใบสั่งซื้อ: ข้อมูลร้าน รายการ และยอดเงิน
+--   1 ใบเสนอราคา = 1 แถวใน repair_purchase_orders (status PENDING) + รายการใน items
+--   หลายร้านในใบซ่อมเดียว = หลาย PO
+-- ---------------------------------------------------------------------------
+ALTER TABLE repair_purchase_orders ADD COLUMN IF NOT EXISTS supplier        VARCHAR(255);
+ALTER TABLE repair_purchase_orders ADD COLUMN IF NOT EXISTS supplier_address TEXT;
+ALTER TABLE repair_purchase_orders ADD COLUMN IF NOT EXISTS supplier_tel    VARCHAR(60);
+ALTER TABLE repair_purchase_orders ADD COLUMN IF NOT EXISTS ref_no          VARCHAR(100);
+ALTER TABLE repair_purchase_orders ADD COLUMN IF NOT EXISTS required_date   DATE;
+ALTER TABLE repair_purchase_orders ADD COLUMN IF NOT EXISTS credit          VARCHAR(60);
+ALTER TABLE repair_purchase_orders ADD COLUMN IF NOT EXISTS delivery_by     VARCHAR(100);
+ALTER TABLE repair_purchase_orders ADD COLUMN IF NOT EXISTS remark          TEXT;
+ALTER TABLE repair_purchase_orders ADD COLUMN IF NOT EXISTS discount        NUMERIC(12, 2) DEFAULT 0;
+ALTER TABLE repair_purchase_orders ADD COLUMN IF NOT EXISTS vat_rate        NUMERIC(5, 2) DEFAULT 0;
+ALTER TABLE repair_purchase_orders ADD COLUMN IF NOT EXISTS subtotal        NUMERIC(12, 2);
+ALTER TABLE repair_purchase_orders ADD COLUMN IF NOT EXISTS vat_amount      NUMERIC(12, 2);
+ALTER TABLE repair_purchase_orders ADD COLUMN IF NOT EXISTS total_amount    NUMERIC(12, 2);
+ALTER TABLE repair_purchase_orders ADD COLUMN IF NOT EXISTS order_by_name   VARCHAR(150);
+ALTER TABLE repair_purchase_orders ADD COLUMN IF NOT EXISTS approver_name   VARCHAR(150);
+ALTER TABLE repair_purchase_orders ADD COLUMN IF NOT EXISTS tax_id          VARCHAR(20);
+ALTER TABLE repair_purchase_orders ADD COLUMN IF NOT EXISTS branch          VARCHAR(100);
+
+CREATE TABLE IF NOT EXISTS repair_purchase_order_items (
+  po_item_id  SERIAL PRIMARY KEY,
+  po_id       INTEGER NOT NULL REFERENCES repair_purchase_orders(po_id) ON DELETE CASCADE,
+  line_no     INTEGER NOT NULL DEFAULT 1,
+  description VARCHAR(500) NOT NULL,
+  qty         NUMERIC(10, 2) NOT NULL DEFAULT 1 CHECK (qty > 0),
+  unit        VARCHAR(30),
+  unit_price  NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  amount      NUMERIC(12, 2) NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_repair_po_items_po ON repair_purchase_order_items (po_id, line_no);

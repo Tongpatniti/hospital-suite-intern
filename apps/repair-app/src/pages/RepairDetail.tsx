@@ -5,6 +5,7 @@ import { Input } from '@repo/ui/input';
 import { Label } from '@repo/ui/label';
 import { Textarea } from '@repo/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '@repo/ui/card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@repo/ui/tabs';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@repo/ui/dialog';
 import { toast } from '@repo/ui/use-toast';
 import { cn } from '@repo/ui/utils';
@@ -27,8 +28,17 @@ import { AttachmentGallery, AttachmentPicker, type Attachment } from '../compone
 import { uploadPrepared, type PreparedFile } from '../lib/upload';
 import { useAuth } from '../contexts/AuthContext';
 import { ExternalFields, ExternalSummary, PartsForm, PartsTable, type External, type Part } from '../components/StepForms';
-import { PurchaseOrderFormFrame } from '../components/PurchaseOrderFormFrame';
-import { emptyExternal, emptyPart, filledParts, partsReady, todayLocal, type ExternalForm, type PartRow } from '../lib/stepForms';
+import { PurchaseOrderDocument } from '../components/PurchaseOrderDocument';
+import { QuotationForm } from '../components/QuotationForm';
+import {
+  PO_STATUS_LABEL,
+  emptyQuotation,
+  fmtMoney,
+  quotationsReady,
+  type QuotationRow,
+  type SavedPo,
+} from '../lib/po';
+import { emptyExternal, emptyPart, filledParts, partsReady, type ExternalForm, type PartRow } from '../lib/stepForms';
 
 interface History {
   history_id: number;
@@ -40,10 +50,7 @@ interface History {
   changed_at: string;
 }
 
-interface PurchaseOrder {
-  po_id: number;
-  po_no: string;
-  po_date: string | null;
+interface PurchaseOrder extends SavedPo {
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   requested_by_name: string | null;
   requested_at: string;
@@ -157,12 +164,6 @@ function actionLabel(from: string, to: string, fallback: string, isRequesterSide
   return fallback;
 }
 
-const PO_STATUS_LABEL: Record<string, string> = {
-  PENDING: 'รออนุมัติ',
-  APPROVED: 'อนุมัติแล้ว',
-  REJECTED: 'ไม่อนุมัติ',
-};
-
 type TimelineItem =
   | { kind: 'history'; at: string; h: History }
   | { kind: 'alert'; at: string; a: Ticket['sla_alerts'][number] };
@@ -175,8 +176,8 @@ const RepairDetail: React.FC = () => {
   const [expectedDays, setExpectedDays] = useState('');
   const [score, setScore] = useState(5);
   const [closeResult, setCloseResult] = useState('REPAIRED');
-  const [poNo, setPoNo] = useState('');
-  const [poDate, setPoDate] = useState(todayLocal());
+  const [quotations, setQuotations] = useState<QuotationRow[]>([emptyQuotation()]);
+  const [poView, setPoView] = useState<PurchaseOrder | null>(null);
   const [saving, setSaving] = useState(false);
   const [stepFiles, setStepFiles] = useState<PreparedFile[]>([]);
   const [extraFiles, setExtraFiles] = useState<PreparedFile[]>([]);
@@ -228,8 +229,7 @@ const RepairDetail: React.FC = () => {
     setRemark('');
     setScore(5);
     setCloseResult('REPAIRED');
-    setPoNo('');
-    setPoDate(todayLocal());
+    setQuotations([emptyQuotation(0, t?.ticket_no ?? '')]);
     setStepFiles([]);
     setPartRows([emptyPart()]);
     setExtForm(emptyExternal());
@@ -272,7 +272,7 @@ const RepairDetail: React.FC = () => {
         expected_days: action.code === 'IN_PROGRESS' ? Number(expectedDays) : undefined,
         attachment_ids: uploadedIds,
         parts,
-        po: action.code === 'PO_PENDING' ? { po_no: poNo.trim(), po_date: poDate || null } : undefined,
+        pos: action.code === 'PO_PENDING' ? quotations : undefined,
         external: ['WAIT_EXTERNAL', 'EXT_PRICE_PENDING', 'EXT_SENT', 'EXT_RECEIVED', 'UNREPAIRABLE_CHECK'].includes(action.code)
           ? {
               ...extForm,
@@ -384,7 +384,7 @@ const RepairDetail: React.FC = () => {
   const canSubmit = !saving
     && (!needRemark || remark.trim() !== '')
     && (kind !== 'parts' || partsReady(partRows))
-    && (kind !== 'po' || poNo.trim() !== '')
+    && (kind !== 'po' || quotationsReady(quotations))
     && (kind !== 'extSend' || extForm.sent_date !== '')
     && (kind !== 'extPrice' || (extForm.vendor_name.trim() !== '' && extForm.quoted_price.trim() !== ''))
     && (kind !== 'start' || Number(expectedDays) >= 1)
@@ -400,7 +400,7 @@ const RepairDetail: React.FC = () => {
   const coTechIds = new Set(t.co_technicians.map((c) => c.person_id));
   const transferCandidates = techs.filter((p) => p.person_id !== t.assignee_id);
   const coTechCandidates = techs.filter((p) => p.person_id !== t.assignee_id && !coTechIds.has(p.person_id));
-  const pendingPo = [...t.purchase_orders].reverse().find((po) => po.status === 'PENDING') || null;
+  const pendingPos = t.purchase_orders.filter((po) => po.status === 'PENDING');
 
   return (
     <div className="space-y-4">
@@ -560,12 +560,19 @@ const RepairDetail: React.FC = () => {
               <CardContent className="space-y-3 text-sm">
                 {t.purchase_orders.map((po) => (
                   <div key={po.po_id} className="rounded-md border p-3">
-                    <p className="font-mono">{po.po_no}
-                      <span className={cn('ml-2 rounded-full px-2 py-0.5 text-xs',
-                        po.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800'
-                          : po.status === 'REJECTED' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800')}>
-                        {PO_STATUS_LABEL[po.status]}
-                      </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-mono">{po.po_no}
+                        <span className={cn('ml-2 rounded-full px-2 py-0.5 text-xs',
+                          po.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800'
+                            : po.status === 'REJECTED' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800')}>
+                          {PO_STATUS_LABEL[po.status]}
+                        </span>
+                      </p>
+                      <Button variant="outline" size="sm" onClick={() => setPoView(po)}>ดูเอกสาร PO</Button>
+                    </div>
+                    <p className="text-xs text-slate-500">
+                      {po.supplier || '-'} · {po.items.length} รายการ
+                      {po.total_amount !== null ? ` · รวม ${fmtMoney(po.total_amount)} บาท` : ''}
                     </p>
                     <p className="text-xs text-slate-500">
                       {po.po_date ? `วันที่ PO ${po.po_date.slice(0, 10)} · ` : ''}
@@ -736,7 +743,7 @@ const RepairDetail: React.FC = () => {
           className={kind === 'parts' ? 'sm:max-w-3xl' : kind === 'po' || t.status === 'PO_PENDING' ? 'sm:max-w-[1000px]' : 'sm:max-w-lg'}
         >
           <DialogHeader className="border-b border-slate-200 pb-4"><DialogTitle>{kind === 'confirm' && !(t.status === 'PO_PENDING') ? 'ยืนยันเปลี่ยนสถานะ' : action?.label}</DialogTitle></DialogHeader>
-          <div className="max-h-[70vh] space-y-3 overflow-y-auto py-2 pr-1">
+          <div className={cn('space-y-3 overflow-y-auto py-2 pr-1', kind === 'po' ? 'max-h-[80vh]' : 'max-h-[70vh]')}>
             {kind === 'confirm' && action && (
               <p className="text-sm text-slate-700">
                 เปลี่ยนสถานะ <span className="font-mono">{t.ticket_no}</span> จาก "{STATUS_LABEL[t.status]}" เป็น{' '}
@@ -767,22 +774,32 @@ const RepairDetail: React.FC = () => {
             {kind === 'po' && (
               <div className="space-y-2">
                 <p className="text-sm text-slate-600">
-                  กรอกเลขที่ PO วันที่ และรายการในเอกสารด้านล่างได้ตามต้องการ แล้วกดพิมพ์/บันทึก PDF จากแถบเครื่องมือของเอกสาร
+                  กรอกข้อมูลในเอกสารใบสั่งซื้อ (PO) ด้านล่าง 1 ใบ = 1 ร้าน — ระบบจะสร้าง PO ตามจำนวนใบเสนอราคา
+                  และผู้อนุมัติจะเห็นเอกสารนี้พร้อมข้อมูลครบทุกรายการตอนอนุมัติ
                 </p>
-                <PurchaseOrderFormFrame
-                  ticketNo={t.ticket_no}
-                  onPoNoChange={setPoNo}
-                  onPoDateChange={setPoDate}
-                />
+                <QuotationForm ticketNo={t.ticket_no} value={quotations} onChange={setQuotations} />
               </div>
             )}
-            {t.status === 'PO_PENDING' && pendingPo
+            {t.status === 'PO_PENDING' && pendingPos.length > 0
               && (action?.code === 'PO_APPROVED' || action?.code === 'PART_APPROVAL') && (
               <div className="space-y-2">
                 <p className="text-sm text-slate-600">
-                  ตรวจสอบใบสั่งซื้อด้านล่างก่อน{action.code === 'PO_APPROVED' ? 'อนุมัติ' : 'ไม่อนุมัติ'} — พิมพ์/บันทึก PDF ได้จากแถบเครื่องมือของเอกสาร
+                  ตรวจสอบใบสั่งซื้อ {pendingPos.length} ใบด้านล่างก่อน{action.code === 'PO_APPROVED' ? 'อนุมัติ' : 'ไม่อนุมัติ'}
+                  {` · รวม ${fmtMoney(pendingPos.reduce((s, po) => s + Number(po.total_amount || 0), 0))} บาท`}
+                  {' '}— พิมพ์/บันทึก PDF ได้จากแถบเครื่องมือของเอกสาร
                 </p>
-                <PurchaseOrderFormFrame ticketNo={t.ticket_no} />
+                <Tabs defaultValue={`po-${pendingPos[0].po_id}`}>
+                  <TabsList className="flex-wrap">
+                    {pendingPos.map((po) => (
+                      <TabsTrigger key={po.po_id} value={`po-${po.po_id}`}>{po.po_no}</TabsTrigger>
+                    ))}
+                  </TabsList>
+                  {pendingPos.map((po) => (
+                    <TabsContent key={po.po_id} value={`po-${po.po_id}`}>
+                      <PurchaseOrderDocument po={po} readOnly />
+                    </TabsContent>
+                  ))}
+                </Tabs>
               </div>
             )}
             {kind === 'extRequest' && <ExternalFields step="request" form={extForm} onChange={setExtForm} />}
@@ -833,6 +850,17 @@ const RepairDetail: React.FC = () => {
               {saving ? 'กำลังบันทึก...' : 'ยืนยัน'}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!poView} onOpenChange={(o) => !o && setPoView(null)}>
+        <DialogContent className="sm:max-w-[1000px]">
+          <DialogHeader className="border-b border-slate-200 pb-4">
+            <DialogTitle>ใบสั่งซื้อ {poView?.po_no}</DialogTitle>
+          </DialogHeader>
+          <div className="max-h-[70vh] overflow-y-auto py-2 pr-1">
+            {poView && <PurchaseOrderDocument po={poView} readOnly />}
+          </div>
         </DialogContent>
       </Dialog>
     </div>

@@ -132,6 +132,7 @@ export function repairHistoryRoutes(app: Express) {
       const total = await mtpPool.query(`SELECT COUNT(*)::int AS n ${from} ${w}`, params);
       const { rows } = await mtpPool.query(
         `SELECT po.po_id, po.po_no, po.po_date, po.status, po.requested_at, po.decided_at, po.decision_remark,
+                po.supplier, po.total_amount::float AS total_amount,
                 t.ticket_id, t.ticket_no, t.title, t.asset_id, t.asset_code_snapshot, t.status AS ticket_status,
                 dc.firstname || ' ' || COALESCE(dc.lastname, '') AS decided_by_name
            ${from}

@@ -89,6 +89,9 @@ export const isTechOf = (has: HasPermission, t: AssetType) =>
 export const canViewType = (has: HasPermission, t: AssetType) =>
   isTechOf(has, t) || canRequestType(has, t) || has('repair.supply') || has('repair.po.approve') || has('repair.approve');
 export const hasAnyTech = (has: HasPermission) => (Object.keys(ASSET_TYPE_LABEL) as AssetType[]).some((t) => isTechOf(has, t));
+// ช่างที่ดูแลเฉพาะคอมพิวเตอร์คือ IT — ช่างทั่วไป/เครื่องมือแพทย์เรียก "ช่าง"
+export const techRoleLabel = (has: HasPermission) =>
+  has('repair.computer.tech') && !has('repair.medical.tech') && !has('repair.general.tech') ? 'IT' : 'ช่าง';
 
 export const TYPE_LIST_LABEL: Record<AssetType, string> = {
   COMPUTER: 'คอมพิวเตอร์',

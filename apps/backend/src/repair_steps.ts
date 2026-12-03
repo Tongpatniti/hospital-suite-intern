@@ -36,6 +36,172 @@ function num(v: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? n : NaN;
 }
 
+// ---------------------------------------------------------------------------
+// ใบเสนอราคา / ใบสั่งซื้อ (PO)
+//   1 ใบเสนอราคา = 1 PO (status PENDING) + รายการใน repair_purchase_order_items
+//   ใบซ่อมเดียวจึงมีหลาย PO ได้ (สั่งซื้อหลายร้าน)
+// ---------------------------------------------------------------------------
+
+interface PoItemInput {
+  description?: string;
+  qty?: number | string;
+  unit?: string;
+  unit_price?: number | string | null;
+}
+
+interface PoInput {
+  po_no?: string;
+  po_date?: string | null;
+  supplier?: string;
+  supplier_address?: string;
+  supplier_tel?: string;
+  ref_no?: string;
+  required_date?: string | null;
+  credit?: string;
+  delivery_by?: string;
+  remark?: string;
+  discount?: number | string | null;
+  vat_rate?: number | string | null;
+  order_by_name?: string;
+  approver_name?: string;
+  tax_id?: string;
+  branch?: string;
+  items?: unknown;
+}
+
+interface CleanPoItem {
+  line_no: number;
+  description: string;
+  qty: number;
+  unit: string | null;
+  unit_price: number;
+  amount: number;
+}
+
+interface CleanPo {
+  po_no: string;
+  po_date: string | null;
+  supplier: string;
+  supplier_address: string | null;
+  supplier_tel: string | null;
+  ref_no: string | null;
+  required_date: string | null;
+  credit: string | null;
+  delivery_by: string | null;
+  remark: string | null;
+  discount: number;
+  vat_rate: number;
+  subtotal: number;
+  vat_amount: number;
+  total_amount: number;
+  order_by_name: string | null;
+  approver_name: string | null;
+  tax_id: string | null;
+  branch: string | null;
+  items: CleanPoItem[];
+}
+
+function strOrNull(v: unknown, max = 255) {
+  const s = String(v ?? '').trim();
+  return s ? s.slice(0, max) : null;
+}
+
+function money(v: unknown, label: string): number {
+  const n = num(v);
+  if (n === null) return 0;
+  if (Number.isNaN(n)) throw new HttpError(400, `${label}ไม่ถูกต้อง`);
+  return Math.round(n * 100) / 100;
+}
+
+async function cleanPo(client: PoolClient, raw: PoInput): Promise<CleanPo> {
+  const poNo = String(raw.po_no || '').trim();
+  if (!poNo) throw new HttpError(400, 'กรุณาระบุเลขที่ใบสั่งซื้อ (PO)');
+  const supplier = String(raw.supplier || '').trim();
+  if (!supplier) throw new HttpError(400, 'กรุณาระบุผู้จำหน่าย (ร้าน/บริษัท)');
+
+  const rawItems = Array.isArray(raw.items) ? (raw.items as PoItemInput[]) : [];
+  const items = rawItems
+    .map((it) => ({ ...it, description: String(it.description || '').trim() }))
+    .filter((it) => it.description)
+    .map((it, i) => {
+      const qty = num(it.qty ?? 1);
+      if (qty === null || Number.isNaN(qty) || qty <= 0) {
+        throw new HttpError(400, `จำนวนของ "${it.description}" ไม่ถูกต้อง`);
+      }
+      const unitPrice = money(it.unit_price, `ราคาต่อหน่วยของ "${it.description}"`);
+      return {
+        line_no: i + 1,
+        description: it.description.slice(0, 500),
+        qty,
+        unit: strOrNull(it.unit, 30),
+        unit_price: unitPrice,
+        amount: Math.round(qty * unitPrice * 100) / 100,
+      };
+    });
+  if (items.length === 0) throw new HttpError(400, 'กรุณากรอกรายการอย่างน้อย 1 รายการในใบเสนอราคา');
+
+  const subtotal = Math.round(items.reduce((s, it) => s + it.amount, 0) * 100) / 100;
+  const discount = money(raw.discount, 'ส่วนลด');
+  if (discount > subtotal) throw new HttpError(400, 'ส่วนลดต้องไม่เกินยอดรวม');
+  const vatRate = money(raw.vat_rate, 'อัตรา VAT');
+  if (vatRate > 100) throw new HttpError(400, 'อัตรา VAT ต้องไม่เกิน 100');
+  const after = subtotal - discount;
+  const vatAmount = Math.round((after * vatRate / 100) * 100) / 100;
+  const total = Math.round((after + vatAmount) * 100) / 100;
+
+  const poDate = String(raw.po_date || '').trim() ? await checkDate(client, raw.po_date, 'วันที่ PO') : null;
+  // วันที่รับของเป็นวันในอนาคตได้ (ตรวจจึงตรวจแค่รูปแบบ)
+  const requiredDate = String(raw.required_date || '').trim()
+    ? isoDate(raw.required_date, 'วันที่รับของ')
+    : null;
+
+  return {
+    po_no: poNo.slice(0, 100),
+    po_date: poDate,
+    supplier: supplier.slice(0, 255),
+    supplier_address: strOrNull(raw.supplier_address, 1000),
+    supplier_tel: strOrNull(raw.supplier_tel, 60),
+    ref_no: strOrNull(raw.ref_no, 100),
+    required_date: requiredDate,
+    credit: strOrNull(raw.credit, 60),
+    delivery_by: strOrNull(raw.delivery_by, 100),
+    remark: strOrNull(raw.remark, 2000),
+    discount,
+    vat_rate: vatRate,
+    subtotal,
+    vat_amount: vatAmount,
+    total_amount: total,
+    order_by_name: strOrNull(raw.order_by_name, 150),
+    approver_name: strOrNull(raw.approver_name, 150),
+    tax_id: strOrNull(raw.tax_id, 20),
+    branch: strOrNull(raw.branch, 100),
+    items,
+  };
+}
+
+async function insertPo(client: PoolClient, ticketId: number, personId: number, po: CleanPo) {
+  const ins = await client.query(
+    `INSERT INTO repair_purchase_orders
+       (ticket_id, po_no, po_date, requested_by, supplier, supplier_address, supplier_tel, ref_no,
+        required_date, credit, delivery_by, remark, discount, vat_rate, subtotal, vat_amount, total_amount,
+        order_by_name, approver_name, tax_id, branch)
+     VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8, $9::date, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+     RETURNING po_id`,
+    [ticketId, po.po_no, po.po_date, personId, po.supplier, po.supplier_address, po.supplier_tel, po.ref_no,
+     po.required_date, po.credit, po.delivery_by, po.remark, po.discount, po.vat_rate, po.subtotal,
+     po.vat_amount, po.total_amount, po.order_by_name, po.approver_name, po.tax_id, po.branch]
+  );
+  const poId = ins.rows[0].po_id as number;
+  for (const it of po.items) {
+    await client.query(
+      `INSERT INTO repair_purchase_order_items (po_id, line_no, description, qty, unit, unit_price, amount)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [poId, it.line_no, it.description, it.qty, it.unit, it.unit_price, it.amount]
+    );
+  }
+  return poId;
+}
+
 async function insertParts(client: PoolClient, ticketId: number, personId: number, parts: PartInput[]) {
   for (const p of parts) {
     const qty = num(p.qty ?? 1);
@@ -65,6 +231,13 @@ async function insertParts(client: PoolClient, ticketId: number, personId: numbe
   }
 }
 
+/** วันที่รูปแบบ YYYY-MM-DD (ไม่จำกัดอดีต/อนาคต) */
+function isoDate(v: unknown, label: string): string {
+  const s = String(v || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || isNaN(Date.parse(s))) throw new HttpError(400, `กรุณาระบุ${label}`);
+  return s;
+}
+
 /** วันที่บังคับกรอก รูปแบบ YYYY-MM-DD และไม่เป็นวันในอนาคต (ตามเวลาไทยของฐานข้อมูล) */
 async function checkDate(client: PoolClient, v: unknown, label: string): Promise<string> {
   const s = String(v || '').trim();
@@ -88,7 +261,7 @@ export async function applyStepData(
   client: PoolClient,
   t: { ticket_id: number; status: string },
   toStatus: string,
-  body: { parts?: unknown; external?: Record<string, unknown>; po?: Record<string, unknown>; remark?: string },
+  body: { parts?: unknown; external?: Record<string, unknown>; po?: Record<string, unknown>; pos?: unknown; remark?: string },
   personId: number
 ): Promise<Record<string, unknown>> {
   const ext = body.external || {};
@@ -101,35 +274,37 @@ export async function applyStepData(
   }
 
   if (toStatus === 'PO_PENDING') {
-    const po = body.po || {};
-    const poNo = String(po.po_no || '').trim();
-    if (!poNo) throw new HttpError(400, 'กรุณาระบุเลขที่ใบสั่งซื้อ (PO)');
-    const poDate = String(po.po_date || '').trim() ? await checkDate(client, po.po_date, 'วันที่ PO') : null;
-    await client.query(
-      `INSERT INTO repair_purchase_orders (ticket_id, po_no, po_date, requested_by) VALUES ($1, $2, $3::date, $4)`,
-      [t.ticket_id, poNo.slice(0, 100), poDate, personId]
-    );
-    return { po_no: poNo };
+    // รับได้ทั้ง po เดียว (รูปแบบเดิม) และ pos[] = หลายใบเสนอราคา/หลายร้าน
+    const raw = body.pos ?? (body.po ? [body.po] : []);
+    const list = Array.isArray(raw) ? (raw as PoInput[]) : [];
+    if (list.length === 0) throw new HttpError(400, 'กรุณากรอกใบเสนอราคาอย่างน้อย 1 ใบ');
+    const poNos: string[] = [];
+    for (const item of list) {
+      const po = await cleanPo(client, item);
+      await insertPo(client, t.ticket_id, personId, po);
+      poNos.push(po.po_no);
+    }
+    return { po_count: poNos.length, po_nos: poNos };
   }
 
   if (toStatus === 'PO_APPROVED') {
+    // อนุมัติทุก PO ที่รออนุมัติของใบนี้ (ใบซ่อมเดียวอาจมีหลายร้าน)
     const { rows } = await client.query(
       `UPDATE repair_purchase_orders SET status = 'APPROVED', decided_by = $1, decided_at = NOW()
-        WHERE po_id = (SELECT po_id FROM repair_purchase_orders WHERE ticket_id = $2 AND status = 'PENDING' ORDER BY po_id DESC LIMIT 1)
-        RETURNING po_no`,
+        WHERE ticket_id = $2 AND status = 'PENDING' RETURNING po_no`,
       [personId, t.ticket_id]
     );
     if (rows.length === 0) throw new HttpError(400, 'ไม่พบใบสั่งซื้อที่รออนุมัติ');
-    return { po_no: rows[0].po_no };
+    return { po_nos: rows.map((r) => r.po_no as string) };
   }
 
   if (t.status === 'PO_PENDING' && toStatus === 'PART_APPROVAL') {
-    await client.query(
+    const { rows } = await client.query(
       `UPDATE repair_purchase_orders SET status = 'REJECTED', decided_by = $1, decided_at = NOW(), decision_remark = $2
-        WHERE po_id = (SELECT po_id FROM repair_purchase_orders WHERE ticket_id = $3 AND status = 'PENDING' ORDER BY po_id DESC LIMIT 1)`,
+        WHERE ticket_id = $3 AND status = 'PENDING' RETURNING po_no`,
       [personId, String(body.remark || '').trim() || null, t.ticket_id]
     );
-    return { event: 'PO_REJECTED' };
+    return { event: 'PO_REJECTED', po_nos: rows.map((r) => r.po_no as string) };
   }
 
   if (toStatus === 'PART_PURCHASING') {
@@ -232,9 +407,13 @@ export async function listParts(ticketId: number) {
 }
 
 export async function listPurchaseOrders(ticketId: number) {
+  let rows: Record<string, unknown>[];
   try {
-    const { rows } = await mtpPool.query(
-      `SELECT po.*, rq.firstname || ' ' || COALESCE(rq.lastname, '') AS requested_by_name,
+    const res = await mtpPool.query(
+      `SELECT po.*, po.discount::float AS discount, po.vat_rate::float AS vat_rate,
+              po.subtotal::float AS subtotal, po.vat_amount::float AS vat_amount,
+              po.total_amount::float AS total_amount,
+              rq.firstname || ' ' || COALESCE(rq.lastname, '') AS requested_by_name,
               dc.firstname || ' ' || COALESCE(dc.lastname, '') AS decided_by_name
          FROM repair_purchase_orders po
          LEFT JOIN person rq ON rq.person_id = po.requested_by
@@ -242,11 +421,41 @@ export async function listPurchaseOrders(ticketId: number) {
         WHERE po.ticket_id = $1 ORDER BY po.po_id`,
       [ticketId]
     );
-    return rows;
+    rows = res.rows;
   } catch (err) {
+    // 42P01 = ยังไม่มีตาราง (ก่อนรัน migration ของระบบแจ้งซ่อม) — คืนลิสต์ว่างได้
     if ((err as { code?: string }).code === '42P01') return [];
     throw err;
   }
+  if (rows.length === 0) return rows;
+
+  // ตาราง/คอลัมน์รายการ PO ต้องมีจริง — ถ้ายังไม่ migrate ให้แจ้งชัดเจน
+  // (เดิมกลืน error แล้วคืน [] ทำให้หน้าอนุมัติเห็นใบ PO ว่างเปล่าโดยไม่รู้สาเหตุ)
+  let items: { rows: Record<string, unknown>[] };
+  try {
+    items = await mtpPool.query(
+      `SELECT po_id, line_no, description, qty::float AS qty, unit, unit_price::float AS unit_price,
+              amount::float AS amount
+         FROM repair_purchase_order_items WHERE po_id = ANY($1::int[]) ORDER BY po_id, line_no`,
+      [rows.map((r) => r.po_id as number)]
+    );
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (code === '42P01' || code === '42703') {
+      throw new HttpError(
+        500,
+        'ฐานข้อมูลยังไม่มีตาราง/คอลัมน์รายการใบสั่งซื้อ (repair_purchase_order_items) — รัน pnpm --filter backend db:setup:repair แล้วรีสตาร์ต backend'
+      );
+    }
+    throw err;
+  }
+  const byPo = new Map<number, unknown[]>();
+  for (const it of items.rows) {
+    const list = byPo.get(it.po_id as number) || [];
+    list.push(it);
+    byPo.set(it.po_id as number, list);
+  }
+  return rows.map((r) => ({ ...r, items: byPo.get(r.po_id as number) || [] }));
 }
 
 export async function listExternals(ticketId: number) {
