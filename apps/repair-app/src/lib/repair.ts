@@ -86,8 +86,14 @@ export const canRequestType = (has: HasPermission, t: AssetType) =>
   isAdmin(has) || has('repair.login') || has(`repair.${t.toLowerCase()}.request`);
 export const isTechOf = (has: HasPermission, t: AssetType) =>
   isAdmin(has) || has(`repair.${t.toLowerCase()}.tech`);
-export const canViewType = (has: HasPermission, t: AssetType) =>
-  isTechOf(has, t) || canRequestType(has, t) || has('repair.supply') || has('repair.po.approve') || has('repair.approve');
+export const canViewType = (has: HasPermission, t: AssetType) => {
+  // admin / พัสดุ / ผู้อนุมัติ เห็นทุกประเภท
+  if (isAdmin(has) || has('repair.supply') || has('repair.po.approve') || has('repair.approve')) return true;
+  // ช่าง (รวม IT) เห็นเฉพาะประเภทที่ตนดูแล
+  if (hasAnyTech(has)) return isTechOf(has, t);
+  // ผู้แจ้งซ่อม (ไม่มีสิทธิ์ช่าง) เห็นประเภทที่แจ้งได้
+  return canRequestType(has, t);
+};
 export const hasAnyTech = (has: HasPermission) => (Object.keys(ASSET_TYPE_LABEL) as AssetType[]).some((t) => isTechOf(has, t));
 // ช่างที่ดูแลเฉพาะคอมพิวเตอร์คือ IT — ช่างทั่วไป/เครื่องมือแพทย์เรียก "ช่าง"
 export const techRoleLabel = (has: HasPermission) =>

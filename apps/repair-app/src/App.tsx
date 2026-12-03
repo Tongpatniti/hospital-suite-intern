@@ -5,6 +5,7 @@ import Login from './pages/Login';
 import RepairList from './pages/RepairList';
 import RepairCreate from './pages/RepairCreate';
 import RepairDetail from './pages/RepairDetail';
+import PoEntry from './pages/PoEntry';
 import AssetHistory from './pages/AssetHistory';
 import WorkHistory from './pages/WorkHistory';
 import PoHistory from './pages/PoHistory';
@@ -45,6 +46,7 @@ function App() {
             <Route index element={<Navigate to="/repairs" />} />
             <Route path="repairs" element={<RepairList />} />
             <Route path="repairs/new" element={<RepairCreate />} />
+            <Route path="repairs/:id/po" element={<PoEntry />} />
             <Route path="repairs/:id" element={<RepairDetail />} />
             <Route path="assets" element={<AssetHistory />} />
             <Route path="assets/:id" element={<AssetHistory />} />

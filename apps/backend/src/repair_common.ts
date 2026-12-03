@@ -147,10 +147,11 @@ export function visibleTypes(u: CurrentUser): AssetType[] {
   // ผู้อนุมัติ PO ต้องเห็นใบซ่อมทุกประเภทที่รออนุมัติ
   if (u.permissions.includes('repair.po.approve')) return ASSET_TYPES;
   if (u.permissions.includes('repair.approve')) return ASSET_TYPES;
-  return ASSET_TYPES.filter((t) => {
-    const k = t.toLowerCase();
-    return u.permissions.includes(`repair.${k}.request`) || u.permissions.includes(`repair.${k}.tech`);
-  });
+  // ช่าง (รวม IT) เห็นเฉพาะประเภทที่ตนดูแล — ไม่ใช่ประเภทที่ merely แจ้งได้
+  const techTypes = ASSET_TYPES.filter((t) => u.permissions.includes(`repair.${t.toLowerCase()}.tech`));
+  if (techTypes.length > 0) return techTypes;
+  // ผู้แจ้งซ่อม (ไม่มีสิทธิ์ช่าง) เห็นประเภทที่แจ้งได้
+  return ASSET_TYPES.filter((t) => u.permissions.includes(`repair.${t.toLowerCase()}.request`));
 }
 
 // ผู้แจ้งซ่อมทั่วไป (ไม่มีสิทธิ์ช่าง พัสดุ หรือผู้อนุมัติ) เห็นเฉพาะใบที่ตนแจ้ง

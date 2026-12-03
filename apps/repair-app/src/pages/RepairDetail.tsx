@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@repo/ui/button';
 import { Input } from '@repo/ui/input';
 import { Label } from '@repo/ui/label';
@@ -29,15 +29,7 @@ import { uploadPrepared, type PreparedFile } from '../lib/upload';
 import { useAuth } from '../contexts/AuthContext';
 import { ExternalFields, ExternalSummary, PartsForm, PartsTable, type External, type Part } from '../components/StepForms';
 import { PurchaseOrderDocument } from '../components/PurchaseOrderDocument';
-import { QuotationForm } from '../components/QuotationForm';
-import {
-  PO_STATUS_LABEL,
-  emptyQuotation,
-  fmtMoney,
-  quotationsReady,
-  type QuotationRow,
-  type SavedPo,
-} from '../lib/po';
+import { PO_STATUS_LABEL, fmtMoney, type SavedPo } from '../lib/po';
 import { emptyExternal, emptyPart, filledParts, partsReady, type ExternalForm, type PartRow } from '../lib/stepForms';
 
 interface History {
@@ -114,7 +106,7 @@ interface Ticket {
 
 interface TechOption { person_id: number; name: string }
 
-type ActionKind = 'confirm' | 'cancel' | 'done' | 'close' | 'sendBack' | 'parts' | 'po' | 'reject' | 'extRequest' | 'extPrice' | 'extSend' | 'extReceive' | 'start';
+type ActionKind = 'confirm' | 'cancel' | 'done' | 'close' | 'sendBack' | 'parts' | 'reject' | 'extRequest' | 'extPrice' | 'extSend' | 'extReceive' | 'start';
 
 // ขั้นไหนต้องกรอกอะไรเพิ่ม — ที่เหลือมีแค่ปุ่มยืนยัน/ยกเลิก
 function actionKind(from: string, to: string): ActionKind {
@@ -123,7 +115,6 @@ function actionKind(from: string, to: string): ActionKind {
   if (to === 'CLOSED') return 'close';
   if (to === 'IN_PROGRESS' && (from === 'DONE' || from === 'CLOSED')) return 'sendBack';
   if (to === 'WAIT_PART') return 'parts';
-  if (to === 'PO_PENDING') return 'po';
   if (to === 'PART_APPROVAL' && from === 'PO_PENDING') return 'reject';
   if (to === 'WAIT_EXTERNAL') return 'extRequest';
   if (to === 'EXT_PRICE_PENDING') return 'extPrice';
@@ -170,13 +161,13 @@ type TimelineItem =
 
 const RepairDetail: React.FC = () => {
   const { id } = useParams();
+  const navigate = useNavigate();
   const [t, setT] = useState<Ticket | null>(null);
   const [action, setAction] = useState<{ code: string; label: string } | null>(null);
   const [remark, setRemark] = useState('');
   const [expectedDays, setExpectedDays] = useState('');
   const [score, setScore] = useState(5);
   const [closeResult, setCloseResult] = useState('REPAIRED');
-  const [quotations, setQuotations] = useState<QuotationRow[]>([emptyQuotation()]);
   const [poView, setPoView] = useState<PurchaseOrder | null>(null);
   const [saving, setSaving] = useState(false);
   const [stepFiles, setStepFiles] = useState<PreparedFile[]>([]);
@@ -225,11 +216,15 @@ const RepairDetail: React.FC = () => {
   }, [t?.ticket_id, t?.asset_type, canManageTeam]);
 
   const openAction = (a: { code: string; label: string }) => {
+    // ขั้นก่อนส่งขออนุมัติ PO = เปิดหน้ากรอกข้อมูล PO เต็มหน้า (ไม่ได้กรอกในหน้าต่าง)
+    if (a.code === 'PO_PENDING' && t?.status === 'PART_APPROVAL') {
+      navigate(`/repairs/${t.ticket_id}/po`);
+      return;
+    }
     setAction(a);
     setRemark('');
     setScore(5);
     setCloseResult('REPAIRED');
-    setQuotations([emptyQuotation(0, t?.ticket_no ?? '')]);
     setStepFiles([]);
     setPartRows([emptyPart()]);
     setExtForm(emptyExternal());
@@ -272,7 +267,6 @@ const RepairDetail: React.FC = () => {
         expected_days: action.code === 'IN_PROGRESS' ? Number(expectedDays) : undefined,
         attachment_ids: uploadedIds,
         parts,
-        pos: action.code === 'PO_PENDING' ? quotations : undefined,
         external: ['WAIT_EXTERNAL', 'EXT_PRICE_PENDING', 'EXT_SENT', 'EXT_RECEIVED', 'UNREPAIRABLE_CHECK'].includes(action.code)
           ? {
               ...extForm,
@@ -384,12 +378,11 @@ const RepairDetail: React.FC = () => {
   const canSubmit = !saving
     && (!needRemark || remark.trim() !== '')
     && (kind !== 'parts' || partsReady(partRows))
-    && (kind !== 'po' || quotationsReady(quotations))
     && (kind !== 'extSend' || extForm.sent_date !== '')
     && (kind !== 'extPrice' || (extForm.vendor_name.trim() !== '' && extForm.quoted_price.trim() !== ''))
     && (kind !== 'start' || Number(expectedDays) >= 1)
     && (kind !== 'extReceive' || (extForm.return_date !== '' && (action?.code === 'UNREPAIRABLE_CHECK' || extForm.actual_cost.trim() !== '')));
-  const showFiles = kind === 'done' || kind === 'extRequest' || kind === 'po';
+  const showFiles = kind === 'done' || kind === 'extRequest';
   const isTechSide = hasPermission(`repair.${t.asset_type.toLowerCase()}.tech`) || isAdminUser;
   const isRequesterSide = t.requester_id === myId && !isTechSide;
   const label = (code: string, fallback: string) => actionLabel(t.status, code, fallback, isRequesterSide);
@@ -739,11 +732,11 @@ const RepairDetail: React.FC = () => {
 
       <Dialog open={!!action} onOpenChange={(o) => !o && setAction(null)}>
         <DialogContent
-          overlayClassName={kind === 'po' || t.status === 'PO_PENDING' ? 'bg-slate-900/30 backdrop-blur-[1px]' : undefined}
-          className={kind === 'parts' ? 'sm:max-w-3xl' : kind === 'po' || t.status === 'PO_PENDING' ? 'sm:max-w-[1000px]' : 'sm:max-w-lg'}
+          overlayClassName={t.status === 'PO_PENDING' ? 'bg-slate-900/30 backdrop-blur-[1px]' : undefined}
+          className={kind === 'parts' ? 'sm:max-w-3xl' : t.status === 'PO_PENDING' ? 'sm:max-w-[1000px]' : 'sm:max-w-lg'}
         >
           <DialogHeader className="border-b border-slate-200 pb-4"><DialogTitle>{kind === 'confirm' && !(t.status === 'PO_PENDING') ? 'ยืนยันเปลี่ยนสถานะ' : action?.label}</DialogTitle></DialogHeader>
-          <div className={cn('space-y-3 overflow-y-auto py-2 pr-1', kind === 'po' ? 'max-h-[80vh]' : 'max-h-[70vh]')}>
+          <div className={cn('space-y-3 overflow-y-auto py-2 pr-1', t.status === 'PO_PENDING' ? 'max-h-[80vh]' : 'max-h-[70vh]')}>
             {kind === 'confirm' && action && (
               <p className="text-sm text-slate-700">
                 เปลี่ยนสถานะ <span className="font-mono">{t.ticket_no}</span> จาก "{STATUS_LABEL[t.status]}" เป็น{' '}
@@ -771,15 +764,6 @@ const RepairDetail: React.FC = () => {
               </div>
             )}
             {kind === 'parts' && <PartsForm rows={partRows} onChange={setPartRows} />}
-            {kind === 'po' && (
-              <div className="space-y-2">
-                <p className="text-sm text-slate-600">
-                  กรอกข้อมูลในเอกสารใบสั่งซื้อ (PO) ด้านล่าง 1 ใบ = 1 ร้าน — ระบบจะสร้าง PO ตามจำนวนใบเสนอราคา
-                  และผู้อนุมัติจะเห็นเอกสารนี้พร้อมข้อมูลครบทุกรายการตอนอนุมัติ
-                </p>
-                <QuotationForm ticketNo={t.ticket_no} value={quotations} onChange={setQuotations} />
-              </div>
-            )}
             {t.status === 'PO_PENDING' && pendingPos.length > 0
               && (action?.code === 'PO_APPROVED' || action?.code === 'PART_APPROVAL') && (
               <div className="space-y-2">
@@ -812,7 +796,7 @@ const RepairDetail: React.FC = () => {
             )}
             {kind === 'extSend' && <ExternalFields step="send" form={extForm} onChange={setExtForm} />}
             {kind === 'extReceive' && <ExternalFields step="receive" form={extForm} onChange={setExtForm} />}
-            {kind !== 'po' && (kind !== 'confirm' || action?.code === 'DISPOSAL') && (
+            {(kind !== 'confirm' || action?.code === 'DISPOSAL') && (
               <div className="space-y-1">
                 <Label htmlFor="remark">
                   {kind === 'cancel' ? 'เหตุผลที่ยกเลิก (บังคับ)'
@@ -832,11 +816,9 @@ const RepairDetail: React.FC = () => {
             {showFiles && (
               <div className="space-y-1">
                 <Label>
-                  {kind === 'done' ? 'รูปผลการซ่อม (ไม่บังคับ)'
-                    : kind === 'po' ? 'เอกสารใบสั่งซื้อ PO (ไม่บังคับ)'
-                    : 'รูปประกอบ (ไม่บังคับ)'}
+                  {kind === 'done' ? 'รูปผลการซ่อม (ไม่บังคับ)' : 'รูปประกอบ (ไม่บังคับ)'}
                 </Label>
-                <AttachmentPicker files={stepFiles} onChange={setStepFiles} imagesOnly={kind !== 'po'} />
+                <AttachmentPicker files={stepFiles} onChange={setStepFiles} imagesOnly />
               </div>
             )}
             {action?.code === 'ACCEPTED' && t.asset_id && (
