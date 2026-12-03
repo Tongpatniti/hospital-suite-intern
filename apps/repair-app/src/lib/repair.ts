@@ -81,13 +81,17 @@ export const TECH_HELD_STATUSES = ['ACCEPTED', 'IN_PROGRESS', 'WAIT_PART', 'WAIT
 type HasPermission = (permission: string) => boolean;
 
 export const isAdmin = (has: HasPermission) => has('repair.all');
+// ทุกตำแหน่งที่เข้าใช้ระบบแจ้งซ่อมได้ แจ้งซ่อมได้ทุกประเภท
 export const canRequestType = (has: HasPermission, t: AssetType) =>
-  isAdmin(has) || has(`repair.${t.toLowerCase()}.request`);
+  isAdmin(has) || has('repair.login') || has(`repair.${t.toLowerCase()}.request`);
 export const isTechOf = (has: HasPermission, t: AssetType) =>
   isAdmin(has) || has(`repair.${t.toLowerCase()}.tech`);
 export const canViewType = (has: HasPermission, t: AssetType) =>
   isTechOf(has, t) || canRequestType(has, t) || has('repair.supply') || has('repair.po.approve') || has('repair.approve');
 export const hasAnyTech = (has: HasPermission) => (Object.keys(ASSET_TYPE_LABEL) as AssetType[]).some((t) => isTechOf(has, t));
+// ช่างที่ดูแลเฉพาะคอมพิวเตอร์คือ IT — ช่างทั่วไป/เครื่องมือแพทย์เรียก "ช่าง"
+export const techRoleLabel = (has: HasPermission) =>
+  has('repair.computer.tech') && !has('repair.medical.tech') && !has('repair.general.tech') ? 'IT' : 'ช่าง';
 
 export const TYPE_LIST_LABEL: Record<AssetType, string> = {
   COMPUTER: 'คอมพิวเตอร์',

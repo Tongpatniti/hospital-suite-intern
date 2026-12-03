@@ -9,6 +9,7 @@ import { toast } from '@repo/ui/use-toast';
 import { cn } from '@repo/ui/utils';
 import api, { errorMessage } from '../lib/api';
 import { fmtDateTimeTH } from '../lib/format';
+import { fmtMoney } from '../lib/po';
 
 interface PoRow {
   po_id: number;
@@ -22,6 +23,8 @@ interface PoRow {
   ticket_no: string;
   title: string;
   asset_code_snapshot: string | null;
+  supplier: string | null;
+  total_amount: number | null;
   decided_by_name: string | null;
 }
 
@@ -66,21 +69,23 @@ const PoHistory: React.FC = () => {
             <Input className="pl-9" placeholder="เลขที่ PO / เลขใบซ่อม / ชื่อสิ่งของ" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
           </div>
           <div className="overflow-x-auto rounded-md border">
-            <Table className="min-w-[900px]">
+            <Table className="min-w-[1040px]">
               <TableHeader className="bg-slate-100">
                 <TableRow>
                   <TableHead className="w-32 whitespace-nowrap">เลขที่ PO</TableHead>
                   <TableHead className="w-28 whitespace-nowrap">วันที่ PO</TableHead>
                   <TableHead className="w-28 whitespace-nowrap">ใบซ่อม</TableHead>
+                  <TableHead className="whitespace-nowrap">ผู้จำหน่าย</TableHead>
                   <TableHead className="whitespace-nowrap">ครุภัณฑ์ / สิ่งของ</TableHead>
                   <TableHead className="whitespace-nowrap">สถานะ PO</TableHead>
+                  <TableHead className="w-32 whitespace-nowrap text-right">ยอดรวม (บาท)</TableHead>
                   <TableHead className="whitespace-nowrap">ผู้อนุมัติ</TableHead>
                   <TableHead className="w-32 whitespace-nowrap">วันที่ยื่น</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {list.rows.length === 0 && (
-                  <TableRow><TableCell colSpan={7} className="py-8 text-center text-slate-400">ไม่พบประวัติการยื่น PO</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={9} className="py-8 text-center text-slate-400">ไม่พบประวัติการยื่น PO</TableCell></TableRow>
                 )}
                 {list.rows.map((p) => (
                   <TableRow key={p.po_id} className="cursor-pointer hover:bg-slate-50" onClick={() => navigate(`/repairs/${p.ticket_id}`)}>
@@ -89,14 +94,18 @@ const PoHistory: React.FC = () => {
                     <TableCell className="whitespace-nowrap font-mono text-xs align-middle">
                       <Link to={`/repairs/${p.ticket_id}`} onClick={(e) => e.stopPropagation()} className="text-teal-700 hover:underline">{p.ticket_no}</Link>
                     </TableCell>
+                    <TableCell className="max-w-[12rem] truncate align-middle text-sm" title={p.supplier || undefined}>{p.supplier || '–'}</TableCell>
                     <TableCell className="min-w-[16rem] align-middle">
-                      <div className="max-w-[24rem] truncate font-medium" title={p.title}>{p.title}</div>
+                      <div className="max-w-[22rem] truncate font-medium" title={p.title}>{p.title}</div>
                       <div className="mt-0.5 font-mono text-xs text-slate-500">{p.asset_code_snapshot || 'ไม่มีรหัสครุภัณฑ์'}</div>
                     </TableCell>
                     <TableCell className="whitespace-nowrap align-middle">
                       <span className={cn('inline-block rounded-full px-2.5 py-0.5 text-xs font-medium', PO_STATUS_CLASS[p.status])}>
                         {PO_STATUS_LABEL[p.status] || p.status}
                       </span>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right align-middle tabular-nums text-sm">
+                      {p.total_amount !== null ? fmtMoney(p.total_amount) : '–'}
                     </TableCell>
                     <TableCell className="max-w-[12rem] align-middle text-sm">
                       <div className="truncate" title={p.decided_by_name || undefined}>{p.decided_by_name || '–'}</div>
