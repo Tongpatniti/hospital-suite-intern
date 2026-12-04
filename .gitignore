@@ -10,6 +10,7 @@ dist/
 **.txt
 **.csv
 **.pdf
+!apps/repair-app/public/manual/repair-manual.pdf
 **.md
 **.sql
 **.odt

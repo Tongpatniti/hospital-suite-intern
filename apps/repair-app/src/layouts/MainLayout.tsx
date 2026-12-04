@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '@repo/ui/button';
-import { ArrowLeft, Bell, Building2, ClipboardList, FileText, History, LogOut, Monitor, Settings, ShieldCheck, Stethoscope, Wrench } from 'lucide-react';
+import { ArrowLeft, Bell, Building2, ClipboardList, Download, FileText, History, LogOut, Monitor, Settings, ShieldCheck, Stethoscope, Wrench } from 'lucide-react';
 import { cn } from '@repo/ui/utils';
 import api from '../lib/api';
 import { fmtDateTimeTH } from '../lib/format';
@@ -131,6 +131,14 @@ const MainLayout: React.FC = () => {
           {renderGroup('ทั่วไป', utilityItems)}
         </nav>
         <div className="p-4 border-t space-y-2 bg-slate-50/50">
+          <a
+            href={`${import.meta.env.BASE_URL}manual/repair-manual.pdf`}
+            download="คู่มือการใช้งานระบบแจ้งซ่อม.pdf"
+            className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-white hover:text-teal-800"
+          >
+            <Download size={18} />
+            คู่มือการใช้งาน (PDF)
+          </a>
           <div className="px-4 py-2 flex flex-col">
             <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Current User</p>
             <p className="text-sm font-bold text-teal-800 truncate">{user?.username}</p>
