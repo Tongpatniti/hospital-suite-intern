@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '@repo/ui/button';
-import { ArrowLeft, Bell, Building2, ClipboardList, Download, FileText, History, LogOut, Monitor, Settings, ShieldCheck, Stethoscope, Wrench } from 'lucide-react';
+import { ArrowLeft, BarChart3, Bell, Building2, ClipboardList, Download, FileText, History, LogOut, Monitor, Settings, ShieldCheck, Stethoscope, Wrench } from 'lucide-react';
 import { cn } from '@repo/ui/utils';
 import api from '../lib/api';
 import { fmtDateTimeTH } from '../lib/format';
@@ -43,6 +43,7 @@ const MainLayout: React.FC = () => {
   const utilityItems: NavItem[] = [
     { label: 'ประวัติการซ่อม', icon: <History size={20} />, path: '/assets' },
     ...(hasAnyTech(hasPermission) || hasPermission('repair.supply') ? [{ label: 'ประวัติการทำงาน', icon: <Wrench size={20} />, path: '/work-history' }] : []),
+    ...(hasAnyTech(hasPermission) || hasPermission('repair.supply') || isAdmin(hasPermission) ? [{ label: 'รายงานผลงานช่าง', icon: <BarChart3 size={20} />, path: '/reports/technicians' }] : []),
     ...(hasPermission('repair.supply') || isAdmin(hasPermission) ? [{ label: 'ประวัติการยื่น PO', icon: <FileText size={20} />, path: '/po-history' }] : []),
     ...(hasPermission('repair.audit.view') ? [{ label: 'ประวัติการตั้งค่า', icon: <ShieldCheck size={20} />, path: '/audit' }] : []),
     ...(isAdmin(hasPermission) ? [{ label: 'ตั้งค่าระบบ', icon: <Settings size={20} />, path: '/settings' }] : []),
@@ -107,8 +108,8 @@ const MainLayout: React.FC = () => {
   };
 
   return (
-    <div className="flex h-screen bg-slate-100 overflow-hidden">
-      <aside className="w-64 bg-white border-r flex flex-col shrink-0">
+    <div className="flex h-screen bg-slate-100 overflow-hidden print:block print:h-auto print:overflow-visible">
+      <aside className="w-64 bg-white border-r flex flex-col shrink-0 print:hidden">
         <div className="p-6 border-b">
           <h1 className="text-xl font-bold text-teal-800">ระบบแจ้งซ่อม</h1>
           <p className="text-xs text-slate-400 mt-1">Computer · Medical · General</p>
@@ -142,6 +143,7 @@ const MainLayout: React.FC = () => {
           <div className="px-4 py-2 flex flex-col">
             <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Current User</p>
             <p className="text-sm font-bold text-teal-800 truncate">{user?.username}</p>
+            <p className="text-xs text-slate-500 truncate">{user?.department_name || 'ไม่ระบุแผนก'}</p>
           </div>
           <Button variant="ghost" className="w-full justify-start text-red-500 hover:text-red-600 hover:bg-red-50 h-9 transition-all" onClick={handleLogout}>
             <LogOut size={18} className="mr-3" />
@@ -149,8 +151,8 @@ const MainLayout: React.FC = () => {
           </Button>
         </div>
       </aside>
-      <main className="flex-1 overflow-y-auto">
-        <div className="sticky top-0 z-20 flex justify-end border-b bg-white/90 px-6 py-2 backdrop-blur">
+      <main className="flex-1 overflow-y-auto print:block print:overflow-visible">
+        <div className="sticky top-0 z-20 flex justify-end border-b bg-white/90 px-6 py-2 backdrop-blur print:hidden">
           <div className="relative" ref={notesRef}>
             <button onClick={openNotes} className="relative rounded-full p-2 text-slate-600 hover:bg-slate-100" aria-label="การแจ้งเตือน">
               <Bell size={20} />
@@ -174,7 +176,7 @@ const MainLayout: React.FC = () => {
             )}
           </div>
         </div>
-        <div className="p-6">
+        <div className="p-6 print:p-0">
           <Outlet />
         </div>
       </main>

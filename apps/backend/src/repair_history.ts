@@ -1,5 +1,16 @@
 import { Express, Request, Response } from 'express';
-import { ASSET_TYPES, AssetType, HttpError, can, getCurrentUser, isRequesterOnly, mtpPool, sendError, visibleTypes } from './repair_common';
+import {
+  ASSET_TYPES,
+  AssetType,
+  HttpError,
+  can,
+  getCurrentUser,
+  isRequesterOnly,
+  mtpPool,
+  personsWithPermission,
+  sendError,
+  visibleTypes,
+} from './repair_common';
 
 // ===========================================================================
 // ประวัติการซ่อมทั้งหมด (ทั้งที่มีและไม่มีรหัสครุภัณฑ์)
@@ -104,6 +115,122 @@ export function repairHistoryRoutes(app: Express) {
       res.json({ success: true, ...(await queryTickets(where, params, page, pageSize)) });
     } catch (err) {
       sendError(res, err, 'โหลดประวัติการทำงานไม่สำเร็จ');
+    }
+  });
+
+  // ---------------------------------------------------------------- รีพอร์ทผลงานช่าง
+  // GET /api/repair-technician-report?from=YYYY-MM-DD&to=YYYY-MM-DD&person_ids=1,2
+  app.get('/api/repair-technician-report', async (req: Request, res: Response) => {
+    try {
+      const u = await getCurrentUser(req);
+      if (!u) throw new HttpError(401, 'ไม่พบผู้ใช้งาน');
+      const isTech = ['computer', 'medical', 'general'].some((t) => can(u, `repair.${t}.tech`));
+      if (!isTech && !can(u, 'repair.supply') && !can(u, 'repair.all')) {
+        throw new HttpError(403, 'เฉพาะช่าง พัสดุ หรือผู้ดูแลระบบดูรายงานนี้ได้');
+      }
+
+      // รับเฉพาะวันที่จริง (กัน 2026-02-31 หรือ 2026-13-01)
+      const iso = (v: unknown) => {
+        const s = String(v || '').slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
+        const d = new Date(`${s}T00:00:00Z`);
+        return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s ? s : '';
+      };
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+      const from = iso(req.query.from) || `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`;
+      const to = iso(req.query.to) || today;
+      if (from > to) throw new HttpError(400, 'ช่วงวันที่ไม่ถูกต้อง (วันที่เริ่มต้องไม่มากกว่าวันที่สิ้นสุด)');
+
+      const techIds = await personsWithPermission(mtpPool, [
+        'repair.computer.tech',
+        'repair.medical.tech',
+        'repair.general.tech',
+      ]);
+      const picked = String(req.query.person_ids || '')
+        .split(',')
+        .map((v) => Number(v))
+        .filter((v) => Number.isInteger(v) && v > 0);
+      const personIds = picked.length > 0 ? picked.filter((id) => techIds.includes(id)) : techIds;
+
+      const { rows: people } = await mtpPool.query(
+        `SELECT person_id, firstname || ' ' || COALESCE(lastname, '') AS name
+           FROM person WHERE person_id = ANY($1::int[]) ORDER BY firstname, lastname`,
+        [techIds]
+      );
+
+      const { rows } = personIds.length === 0 ? { rows: [] as Record<string, unknown>[] } : await mtpPool.query(
+        `WITH scope AS (
+           SELECT t.ticket_id, t.ticket_no, t.title, t.status, t.asset_type, t.asset_code_snapshot,
+                  t.asset_name_snapshot, t.requester_id, t.assignee_id, t.created_date, t.accepted_date, t.closed_date,
+                  ${TICKET_COST_SQL} AS total_cost,
+                  (SELECT COALESCE(SUM(p.qty * COALESCE(p.actual_unit_price, p.estimated_unit_price, 0)), 0)
+                     FROM repair_parts p WHERE p.ticket_id = t.ticket_id AND p.status <> 'CANCELLED')::float AS parts_cost,
+                  (SELECT COALESCE(SUM(e.actual_cost), 0) FROM repair_externals e WHERE e.ticket_id = t.ticket_id)::float AS external_cost
+             FROM repair_tickets t
+            WHERE t.created_date::date <= $2::date
+              AND COALESCE(t.closed_date, t.created_date)::date >= $1::date
+         ),
+         work AS (
+           SELECT s.*, w.person_id
+             FROM scope s
+             CROSS JOIN LATERAL (
+               SELECT DISTINCT pid AS person_id FROM (
+                 SELECT s.assignee_id AS pid
+                 UNION ALL SELECT c.person_id FROM repair_co_technicians c WHERE c.ticket_id = s.ticket_id
+                 UNION ALL SELECT h.changed_by FROM repair_status_history h
+                            WHERE h.ticket_id = s.ticket_id AND h.changed_by IS NOT NULL AND h.from_status IS NOT NULL
+               ) x WHERE pid IS NOT NULL
+             ) w
+         )
+         SELECT w.person_id, w.ticket_id, w.ticket_no, w.title, w.status, w.asset_type,
+                w.asset_code_snapshot, w.asset_name_snapshot, w.created_date, w.accepted_date, w.closed_date,
+                w.parts_cost, w.external_cost, w.total_cost,
+                (w.assignee_id = w.person_id) AS is_assignee,
+                (SELECT COUNT(*)::int FROM repair_status_history h
+                  WHERE h.ticket_id = w.ticket_id AND h.changed_by = w.person_id
+                    AND h.to_status IS DISTINCT FROM h.from_status) AS action_count,
+                (SELECT string_agg(p2.firstname || ' ' || COALESCE(p2.lastname, ''), ', ' ORDER BY p2.firstname)
+                   FROM repair_co_technicians c JOIN person p2 ON p2.person_id = c.person_id
+                  WHERE c.ticket_id = w.ticket_id) AS co_tech_names
+           FROM work w
+          WHERE w.person_id = ANY($3::int[])
+          ORDER BY w.person_id, w.created_date DESC`,
+        [from, to, personIds]
+      );
+
+      type Row = {
+        person_id: number; ticket_id: number; status: string; parts_cost: number; external_cost: number;
+        total_cost: number; is_assignee: boolean; action_count: number;
+      };
+      const summary = people
+        .filter((p) => personIds.includes(p.person_id as number))
+        .map((p) => {
+          const mine = (rows as Row[]).filter((r) => r.person_id === p.person_id);
+          const open = mine.filter((r) => !['CLOSED', 'CANCELLED', 'DISPOSAL'].includes(r.status));
+          const num = (v: number) => Number(v || 0);
+          return {
+            person_id: p.person_id,
+            name: p.name,
+            ticket_count: mine.length,
+            open_count: open.length,
+            closed_count: mine.filter((r) => r.status === 'CLOSED').length,
+            action_count: mine.reduce((s, r) => s + num(r.action_count), 0),
+            parts_cost: mine.reduce((s, r) => s + num(r.parts_cost), 0),
+            external_cost: mine.reduce((s, r) => s + num(r.external_cost), 0),
+            total_cost: mine.reduce((s, r) => s + num(r.total_cost), 0),
+          };
+        })
+        // แสดงเฉพาะช่างที่มีงานในช่วงนี้ (หรือช่างที่ผู้ใช้เลือกไว้) เพื่อไม่ให้เต็มไปด้วยการ์ดยอด 0
+        .filter((s) => s.ticket_count > 0 || picked.includes(s.person_id));
+
+      res.json({
+        success: true,
+        data: { from, to, technicians: people, summary, details: rows },
+      });
+    } catch (err) {
+      sendError(res, err, 'โหลดรายงานผลงานช่างไม่สำเร็จ');
     }
   });
 

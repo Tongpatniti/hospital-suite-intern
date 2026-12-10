@@ -182,7 +182,15 @@ const RepairDetail: React.FC = () => {
   const [assetChangeOpen, setAssetChangeOpen] = useState(false);
   const [assetChangeTo, setAssetChangeTo] = useState('');
   const [assetChangeReason, setAssetChangeReason] = useState('');
-  const [assetOptions, setAssetOptions] = useState<{ asset_id: number; asset_code: string; name: string; asset_type: AssetType }[]>([]);
+  const [assetQuery, setAssetQuery] = useState('');
+  const [assetOptions, setAssetOptions] = useState<{
+    asset_id: number;
+    asset_code: string;
+    name: string;
+    asset_type: AssetType;
+    department_name?: string | null;
+    open_ticket_no?: string | null;
+  }[]>([]);
   const [coTechPick, setCoTechPick] = useState('');
   const [progressNote, setProgressNote] = useState('');
   const { user, hasPermission } = useAuth();
@@ -332,11 +340,20 @@ const RepairDetail: React.FC = () => {
   const openAssetChange = () => {
     setAssetChangeTo('');
     setAssetChangeReason('');
+    setAssetQuery('');
     setAssetChangeOpen(true);
-    api.get('/api/repair-assets', { params: { q: '' } })
-      .then((res) => setAssetOptions(res.data.data))
-      .catch(() => setAssetOptions([]));
   };
+
+  // ค้นหาครุภัณฑ์แบบ debounce ระหว่างเปิดหน้าต่างผูกรหัส
+  useEffect(() => {
+    if (!assetChangeOpen) return;
+    const timer = setTimeout(() => {
+      api.get('/api/repair-assets', { params: { q: assetQuery } })
+        .then((res) => setAssetOptions(res.data.data))
+        .catch(() => setAssetOptions([]));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [assetChangeOpen, assetQuery]);
 
   const submitAssetChange = async () => {
     if (!t) return;
@@ -346,7 +363,7 @@ const RepairDetail: React.FC = () => {
         reason: assetChangeReason.trim(),
       });
       setAssetChangeOpen(false);
-    }, 'เปลี่ยนประเภทครุภัณฑ์แล้ว');
+    }, 'บันทึกรหัสครุภัณฑ์แล้ว');
   };
 
   const submitTransfer = async () => {
@@ -402,6 +419,8 @@ const RepairDetail: React.FC = () => {
   const transferCandidates = techs.filter((p) => p.person_id !== t.assignee_id);
   const coTechCandidates = techs.filter((p) => p.person_id !== t.assignee_id && !coTechIds.has(p.person_id));
   const pendingPos = t.purchase_orders.filter((po) => po.status === 'PENDING');
+  const assetChoices = assetOptions.filter((a) => a.asset_type === t.asset_type);
+  const selectedAsset = assetChoices.find((a) => String(a.asset_id) === assetChangeTo);
 
   return (
     <div className="space-y-4">
@@ -417,9 +436,11 @@ const RepairDetail: React.FC = () => {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => navigate(`/repairs/${t.ticket_id}/print`)}>พิมพ์ใบแจ้งซ่อม</Button>
           <Button variant="outline" onClick={toggleWatch}>{t.is_watching ? 'เลิกติดตาม' : 'ติดตามใบนี้'}</Button>
-          {isAssignee && ['ACCEPTED', 'IN_PROGRESS'].includes(t.status) && (
-            <Button variant="outline" onClick={openAssetChange}>เปลี่ยนประเภทครุภัณฑ์</Button>
+          {(isAssignee || isAdminUser || hasPermission(`repair.${t.asset_type.toLowerCase()}.tech`))
+            && ['ACCEPTED', 'IN_PROGRESS'].includes(t.status) && (
+            <Button variant="outline" onClick={openAssetChange}>ผูก/แก้ไขรหัสครุภัณฑ์</Button>
           )}
           {canManageTeam && (
             <Button variant="outline" onClick={() => { setTransferTo(''); setTransferReason(''); setTransferOpen(true); }}>
@@ -711,29 +732,56 @@ const RepairDetail: React.FC = () => {
       </Dialog>
 
       <Dialog open={assetChangeOpen} onOpenChange={(o) => !o && setAssetChangeOpen(false)}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader><DialogTitle>เปลี่ยนประเภทครุภัณฑ์</DialogTitle></DialogHeader>
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader><DialogTitle>ผูก/แก้ไขรหัสครุภัณฑ์</DialogTitle></DialogHeader>
           <div className="space-y-3 py-2">
             <p className="text-sm text-slate-600">
-              เลือกครุภัณฑ์ที่มีรหัสประเภท{ASSET_TYPE_LABEL[t.asset_type]} หรือเลือก "ไม่มีรหัสครุภัณฑ์" ระบบจะคืนสถานะทะเบียนของเครื่องเดิมให้
+              ใช้เมื่อผู้แจ้งไม่ได้ระบุรหัสครุภัณฑ์ แล้วช่างหรือ IT พบรหัสจริงภายหลัง ระบบจะเก็บประวัติการแก้ไขไว้
             </p>
+            <div className="space-y-1">
+              <Label htmlFor="assetSearch">ค้นหาครุภัณฑ์ (รหัส / ชื่อ)</Label>
+              <Input
+                id="assetSearch"
+                placeholder="เช่น COM-2565 หรือ ชื่อเครื่อง"
+                value={assetQuery}
+                onChange={(e) => setAssetQuery(e.target.value)}
+              />
+            </div>
             <div className="space-y-1">
               <Label htmlFor="assetChangeTo">ครุภัณฑ์</Label>
               <select id="assetChangeTo" className="h-10 w-full rounded-md border px-2 text-sm" value={assetChangeTo} onChange={(e) => setAssetChangeTo(e.target.value)}>
                 <option value="">ไม่มีรหัสครุภัณฑ์</option>
-                {assetOptions.filter((a) => a.asset_type === t.asset_type).map((a) => (
-                  <option key={a.asset_id} value={a.asset_id}>{a.asset_code} · {a.name}</option>
+                {assetChoices.map((a) => (
+                  <option key={a.asset_id} value={a.asset_id}>
+                    {a.asset_code} · {a.name}{a.department_name ? ` · ${a.department_name}` : ''}
+                  </option>
                 ))}
               </select>
+              {assetChoices.length === 0 && (
+                <p className="text-xs text-slate-400">ไม่พบครุภัณฑ์ที่ค้นหา</p>
+              )}
+              {selectedAsset && (
+                <p className={cn('text-xs', selectedAsset.open_ticket_no ? 'text-amber-700' : 'text-emerald-700')}>
+                  {selectedAsset.open_ticket_no
+                    ? `เครื่องนี้มีใบซ่อมค้างอยู่ ${selectedAsset.open_ticket_no} จะผูกไม่ได้จนกว่าจะปิดใบนั้น`
+                    : 'เครื่องนี้ยังไม่มีใบซ่อมค้าง ผูกได้เลย'}
+                </p>
+              )}
             </div>
             <div className="space-y-1">
-              <Label htmlFor="assetChangeReason">เหตุผลที่เปลี่ยน *</Label>
-              <Textarea id="assetChangeReason" rows={3} value={assetChangeReason} onChange={(e) => setAssetChangeReason(e.target.value)} />
+              <Label htmlFor="assetChangeReason">เหตุผล (ไม่บังคับ)</Label>
+              <Textarea
+                id="assetChangeReason"
+                rows={3}
+                placeholder='ถ้าไม่ระบุ ระบบจะบันทึกว่า "ผูกรหัสครุภัณฑ์ภายหลัง"'
+                value={assetChangeReason}
+                onChange={(e) => setAssetChangeReason(e.target.value)}
+              />
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setAssetChangeOpen(false)}>ยกเลิก</Button>
-            <Button onClick={submitAssetChange} disabled={!assetChangeReason.trim()} className="bg-teal-700 hover:bg-teal-800">ยืนยัน</Button>
+            <Button onClick={submitAssetChange} className="bg-teal-700 hover:bg-teal-800">ยืนยัน</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

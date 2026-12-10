@@ -5,9 +5,11 @@ import Login from './pages/Login';
 import RepairList from './pages/RepairList';
 import RepairCreate from './pages/RepairCreate';
 import RepairDetail from './pages/RepairDetail';
+import RepairPrint from './pages/RepairPrint';
 import PoEntry from './pages/PoEntry';
 import AssetHistory from './pages/AssetHistory';
 import WorkHistory from './pages/WorkHistory';
+import TechnicianReport from './pages/TechnicianReport';
 import PoHistory from './pages/PoHistory';
 import AuditLogs from './pages/AuditLogs';
 import RepairSettings from './pages/RepairSettings';
@@ -47,10 +49,12 @@ function App() {
             <Route path="repairs" element={<RepairList />} />
             <Route path="repairs/new" element={<RepairCreate />} />
             <Route path="repairs/:id/po" element={<PoEntry />} />
+            <Route path="repairs/:id/print" element={<RepairPrint />} />
             <Route path="repairs/:id" element={<RepairDetail />} />
             <Route path="assets" element={<AssetHistory />} />
             <Route path="assets/:id" element={<AssetHistory />} />
             <Route path="work-history" element={<WorkHistory />} />
+            <Route path="reports/technicians" element={<TechnicianReport />} />
             <Route path="po-history" element={<PoHistory />} />
             <Route path="audit" element={<ProtectedRoute permission="repair.audit.view"><AuditLogs /></ProtectedRoute>} />
             <Route path="settings" element={<ProtectedRoute permission="repair.all"><RepairSettings /></ProtectedRoute>} />

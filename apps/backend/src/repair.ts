@@ -165,16 +165,18 @@ export function repairRoutes(app: Express) {
       const types = visibleTypes(u);
       const params: unknown[] = [];
       const where: string[] = [];
+      const scope = String(req.query.scope || '');
+      // แท็บ "แจ้งซ่อมทั้งแผนก" เห็นใบซ่อมทุกประเภทของคนในแผนก ไม่จำกัดตามประเภทที่ผู้ใช้ดูแล
+      const departmentScope = scope === 'department';
 
       const reqType = String(req.query.asset_type || '').toUpperCase();
       const isTypePage = ASSET_TYPES.includes(reqType as AssetType);
       if (isTypePage) {
         params.push(reqType);
         where.push(`t.asset_type = $${params.length}`);
-        params.push(types);
-        params.push(u.person_id);
-        where.push(`(t.asset_type = ANY($${params.length - 1}) OR t.requester_id = $${params.length})`);
-      } else {
+      }
+      // นอกแท็บแผนก: ยังจำกัดตามประเภทที่ผู้ใช้เห็น หรือใบที่ตัวเองแจ้ง
+      if (!departmentScope) {
         params.push(types);
         params.push(u.person_id);
         where.push(`(t.asset_type = ANY($${params.length - 1}) OR t.requester_id = $${params.length})`);
@@ -193,8 +195,17 @@ export function repairRoutes(app: Express) {
         where.push(`(t.requester_id = $${params.length} OR t.assignee_id = $${params.length}
                      OR EXISTS (SELECT 1 FROM repair_ticket_watchers w WHERE w.ticket_id = t.ticket_id AND w.person_id = $${params.length}))`);
       }
-      const scope = String(req.query.scope || '');
-      if (scope === 'my_requests') {
+      if (departmentScope) {
+        // ใบแจ้งซ่อมของทุกคนในแผนกเดียวกับผู้ใช้ (รองรับใบเก่าที่ snapshot แผนกว่าง)
+        if (!u.department_id) {
+          where.push('FALSE');
+        } else {
+          params.push(u.department_id);
+          where.push(`(t.requester_department_id = $${params.length}
+                       OR EXISTS (SELECT 1 FROM person rqp
+                                   WHERE rqp.person_id = t.requester_id AND rqp.department_id = $${params.length}))`);
+        }
+      } else if (scope === 'my_requests') {
         params.push(u.person_id);
         where.push(`t.requester_id = $${params.length}`);
       } else if (scope === 'my_tasks') {
@@ -559,15 +570,17 @@ export function repairRoutes(app: Express) {
       const u = await requireUser(req);
       if (!Number.isInteger(Number(req.params.id)) || Number(req.params.id) <= 0) throw new HttpError(404, 'ไม่พบใบซ่อม');
       const assetId = req.body.asset_id ? Number(req.body.asset_id) : null;
-      const reason = String(req.body.reason || '').trim();
-      if (!reason) throw new HttpError(400, 'กรุณาระบุเหตุผลที่เปลี่ยนประเภทครุภัณฑ์');
+      // เหตุผลไม่บังคับ: ผูกรหัสภายหลังใช้ค่าเริ่มต้น
+      const reason = String(req.body.reason || '').trim() || 'ผูกรหัสครุภัณฑ์ภายหลัง';
 
       await withTx({ userId: u.person_id, reason }, async (client) => {
         const { rows } = await client.query('SELECT * FROM repair_tickets WHERE ticket_id = $1 FOR UPDATE', [req.params.id]);
         const t = rows[0];
         if (!t) throw new HttpError(404, 'ไม่พบใบซ่อม');
-        if (!['ACCEPTED', 'IN_PROGRESS'].includes(t.status)) throw new HttpError(400, 'เปลี่ยนประเภทครุภัณฑ์ได้เฉพาะตอนรับงาน/กำลังดำเนินงาน');
-        if (t.assignee_id !== u.person_id && !can(u, 'repair.all')) throw new HttpError(403, 'เฉพาะช่างผู้รับผิดชอบเท่านั้น');
+        if (!['ACCEPTED', 'IN_PROGRESS'].includes(t.status)) throw new HttpError(400, 'ผูก/แก้ไขรหัสครุภัณฑ์ได้เฉพาะตอนรับงาน/กำลังดำเนินงาน');
+        if (t.assignee_id !== u.person_id && !can(u, 'repair.all') && !can(u, techPermission(t.asset_type as AssetType))) {
+          throw new HttpError(403, 'เฉพาะช่างผู้รับผิดชอบหรือช่างประเภทนี้เท่านั้น');
+        }
         if (assetId === t.asset_id) throw new HttpError(400, 'เลือกครุภัณฑ์เดิมอยู่แล้ว');
 
         let asset: Record<string, unknown> | null = null;
@@ -625,7 +638,53 @@ export function repairRoutes(app: Express) {
       });
       res.json({ success: true });
     } catch (err) {
-      sendError(res, err, 'เปลี่ยนประเภทครุภัณฑ์ไม่สำเร็จ');
+      sendError(res, err, 'ผูก/แก้ไขรหัสครุภัณฑ์ไม่สำเร็จ');
+    }
+  });
+
+  // ---------------------------------------------------------------- print data
+  app.get('/api/repairs/:id/print-data', async (req: Request, res: Response) => {
+    try {
+      await requireUser(req);
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, 'ไม่พบใบซ่อม');
+      const { rows } = await mtpPool.query(
+        `SELECT t.ticket_id, t.ticket_no, t.asset_type, t.title, t.description, t.urgency, t.status,
+                t.is_warranty, t.brand, t.asset_code_snapshot, t.asset_name_snapshot, t.serial_number_snapshot,
+                t.asset_department_snapshot, t.custodian_name_snapshot, t.location_snapshot,
+                t.created_date, t.accepted_date, t.done_date, t.closed_date, t.close_result, t.expected_days,
+                t.requester_id, t.assignee_id,
+                rq.firstname || ' ' || COALESCE(rq.lastname, '') AS requester_name,
+                dq.name AS requester_department_name,
+                asg.firstname || ' ' || COALESCE(asg.lastname, '') AS assignee_name,
+                dn.firstname || ' ' || COALESCE(dn.lastname, '') AS done_by_name,
+                cb.firstname || ' ' || COALESCE(cb.lastname, '') AS closed_by_name,
+                ev.score, ev.comment,
+                ${TICKET_COST_SQL} AS total_cost,
+                (SELECT COALESCE(SUM(p.qty * COALESCE(p.actual_unit_price, p.estimated_unit_price, 0)), 0)
+                   FROM repair_parts p WHERE p.ticket_id = t.ticket_id AND p.status <> 'CANCELLED')::float AS parts_cost,
+                (SELECT COALESCE(SUM(e.actual_cost), 0) FROM repair_externals e WHERE e.ticket_id = t.ticket_id)::float AS external_cost
+           FROM repair_tickets t
+           JOIN person rq ON rq.person_id = t.requester_id
+           LEFT JOIN departments dq ON dq.department_id = t.requester_department_id
+           LEFT JOIN person asg ON asg.person_id = t.assignee_id
+           LEFT JOIN person dn ON dn.person_id = t.done_by
+           LEFT JOIN person cb ON cb.person_id = t.closed_by
+           LEFT JOIN repair_evaluations ev ON ev.ticket_id = t.ticket_id
+          WHERE t.ticket_id = $1`,
+        [id]
+      );
+      const ticket = rows[0];
+      if (!ticket) throw new HttpError(404, 'ไม่พบใบซ่อม');
+      const [parts, externals, purchaseOrders, coTechs, progress] = await Promise.all([
+        listParts(id), listExternals(id), listPurchaseOrders(id), listCoTechnicians(id), listProgressLogs(id),
+      ]);
+      res.json({
+        success: true,
+        data: { ticket, parts, externals, purchase_orders: purchaseOrders, co_technicians: coTechs, progress_logs: progress },
+      });
+    } catch (err) {
+      sendError(res, err, 'โหลดข้อมูลสำหรับพิมพ์ไม่สำเร็จ');
     }
   });
 

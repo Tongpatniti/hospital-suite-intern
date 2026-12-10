@@ -9,7 +9,9 @@
     "build": "tsc",
     "start:prod": "node dist/index.js",
     "db:setup": "node scripts/setup-db.cjs",
-    "db:setup:repair": "node scripts/setup-repair-db.cjs"
+    "db:setup:repair": "node scripts/setup-repair-db.cjs",
+    "db:setup:dept-users": "node scripts/setup-department-users.cjs",
+    "test": "node --test tests"
   },
   "keywords": [],
   "author": "",

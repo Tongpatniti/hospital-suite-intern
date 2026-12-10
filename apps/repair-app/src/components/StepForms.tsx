@@ -8,6 +8,7 @@ import { toast } from '@repo/ui/use-toast';
 import api, { errorMessage } from '../lib/api';
 import { fmtMoney } from '../lib/format';
 import { emptyPart, partsTotal, todayLocal, type ExternalForm, type PartRow } from '../lib/stepForms';
+import { PART_STATUS_LABEL } from '../lib/repair';
 import { cn } from '@repo/ui/utils';
 import { AttachmentGallery, AttachmentPicker, type Attachment } from './Attachments';
 
@@ -83,10 +84,6 @@ export interface Part {
   requested_by_name: string | null;
 }
 
-const PART_STATUS: Record<string, string> = {
-  REQUESTED: 'ขอซื้อ', PURCHASING: 'กำลังจัดซื้อ', ARRIVED: 'ถึงคลัง', ISSUED: 'ช่างรับแล้ว', CANCELLED: 'ยกเลิก',
-};
-
 export function PartsTable({ ticketId, parts, attachments, canEditPrice, onSaved }: {
   ticketId: number; parts: Part[]; attachments: Attachment[]; canEditPrice: boolean; onSaved: () => void;
 }) {
@@ -158,7 +155,7 @@ export function PartsTable({ ticketId, parts, attachments, canEditPrice, onSaved
                   <span className="tabular-nums">{p.actual_unit_price != null ? fmtMoney(p.actual_unit_price) : '–'}</span>
                 )}
               </TableCell>
-              <TableCell><span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">{PART_STATUS[p.status] || p.status}</span></TableCell>
+              <TableCell><span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">{PART_STATUS_LABEL[p.status] || p.status}</span></TableCell>
             </TableRow>
           ))}
         </TableBody>

@@ -57,6 +57,14 @@ export const CLOSE_RESULT_LABEL: Record<string, string> = {
   NOT_FOUND: 'ตรวจแล้วไม่พบอาการเสีย',
 };
 
+export const PART_STATUS_LABEL: Record<string, string> = {
+  REQUESTED: 'ขอซื้อ',
+  PURCHASING: 'กำลังจัดซื้อ',
+  ARRIVED: 'ถึงคลัง',
+  ISSUED: 'ช่างรับแล้ว',
+  CANCELLED: 'ยกเลิก',
+};
+
 export const EVENT_LABEL: Record<string, string> = {
   PART_ISSUED: 'ช่างรับอะไหล่แล้ว อยู่ระหว่างการซ่อม',
   EXT_INSPECTED: 'ช่างตรวจรับเครื่องจากร้านภายนอกแล้ว',
@@ -66,7 +74,7 @@ export const EVENT_LABEL: Record<string, string> = {
   CO_TECH_ADDED: 'เพิ่มผู้ร่วมซ่อม',
   CO_TECH_REMOVED: 'นำผู้ร่วมซ่อมออก',
   PO_REJECTED: 'ไม่อนุมัติ PO ส่งกลับให้พัสดุตรวจสอบอีกครั้ง',
-  ASSET_CHANGED: 'เปลี่ยนประเภทครุภัณฑ์ (มี/ไม่มีรหัส)',
+  ASSET_CHANGED: 'ผูก/แก้ไขรหัสครุภัณฑ์',
 };
 
 // สถานะที่พัสดุดำเนินการ (ตรงกับ SUPPLY_STATUSES ฝั่ง backend)

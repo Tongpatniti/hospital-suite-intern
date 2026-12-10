@@ -31,6 +31,8 @@ const Login: React.FC = () => {
           username: userData.username,
           role: userData.role === 'admin' ? 'admin' : 'staff',
           permissions: userData.permissions || [],
+          department_id: userData.department_id ?? null,
+          department_name: userData.department_name ?? null,
         });
         navigate('/');
       }

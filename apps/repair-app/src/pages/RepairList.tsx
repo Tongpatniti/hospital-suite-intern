@@ -52,8 +52,9 @@ const TYPES = Object.keys(ASSET_TYPE_LABEL) as AssetType[];
 const RepairList: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { hasPermission } = useAuth();
+  const { hasPermission, user } = useAuth();
   const type = (searchParams.get('type') || '') as '' | AssetType;
+  const departmentId = user?.department_id ?? null;
 
   const admin = isAdmin(hasPermission);
   const isSupply = admin || hasPermission('repair.supply');
@@ -82,13 +83,18 @@ const RepairList: React.FC = () => {
     }
     const role = techRoleLabel(hasPermission);
     const approvalTab: Tab = { key: 'approvals', label: 'รออนุมัติ PO / ราคาซ่อม', params: { status: 'PO_PENDING,EXT_PRICE_PENDING' } };
+    // เห็นใบแจ้งซ่อมของทุกคนในแผนกเดียวกัน (เฉพาะผู้ใช้ที่มีแผนก)
+    const deptTab: Tab[] = departmentId
+      ? [{ key: 'department', label: 'แจ้งซ่อมทั้งแผนก', params: { scope: 'department' } }]
+      : [];
     if (hasPermission('repair.po.approve') && !isTech && !isSupply) {
-      return [approvalTab, { key: 'my_requests', label: 'แจ้งซ่อมของฉัน', params: { scope: 'my_requests' } }];
+      return [approvalTab, { key: 'my_requests', label: 'แจ้งซ่อมของฉัน', params: { scope: 'my_requests' } }, ...deptTab];
     }
     const newTab: Tab = { key: 'NEW', label: `รอ${role}รับงาน`, params: { status: 'NEW' } };
     const list: Tab[] = isTech ? [newTab] : [];
     if (isTech) list.push({ key: 'my_tasks', label: 'งานที่ฉันรับผิดชอบ', params: { scope: 'my_tasks', status: 'open' } });
     if (isRequester) list.push({ key: 'my_requests', label: 'แจ้งซ่อมของฉัน', params: { scope: 'my_requests', status: 'open' } });
+    if (departmentId) list.push({ key: 'department', label: 'แจ้งซ่อมทั้งแผนก', params: { scope: 'department' } });
     if (!isTech) list.push(newTab);
     if (isRequester) list.push({ key: 'DONE', label: 'รอตรวจรับ', params: { status: 'DONE' } });
     if (isTech) list.push({ key: 'open', label: 'งานที่ยังไม่ปิด', params: { status: 'open' } });
@@ -96,7 +102,7 @@ const RepairList: React.FC = () => {
     list.push({ key: 'CANCELLED', label: 'ยกเลิก/ปฏิเสธ', params: { status: 'CANCELLED' } });
     list.push({ key: 'all', label: 'ทั้งหมด', params: {} });
     return list;
-  }, [admin, isRequester, isTech, isSupply, hasPermission]);
+  }, [admin, isRequester, isTech, isSupply, hasPermission, departmentId]);
 
   const [tab, setTab] = useState(tabs[0].key);
   const activeTab = tabs.some((t) => t.key === tab) ? tab : tabs[0].key;
@@ -244,16 +250,17 @@ const RepairList: React.FC = () => {
                   <TableHead className="whitespace-nowrap"><button type="button" onClick={() => toggleSort('status')} className="font-semibold hover:text-teal-800">สถานะ{sortIcon('status')}</button></TableHead>
                   <TableHead className="whitespace-nowrap"><button type="button" onClick={() => toggleSort('sla')} className="font-semibold hover:text-teal-800">SLA{sortIcon('sla')}</button></TableHead>
                   <TableHead className="whitespace-nowrap">ช่าง</TableHead>
+                  {activeTab === 'department' && <TableHead className="whitespace-nowrap">ผู้แจ้ง</TableHead>}
                   <TableHead className="w-24 whitespace-nowrap text-center">ระยะเวลา (วัน)</TableHead>
                   <TableHead className="whitespace-nowrap"><button type="button" onClick={() => toggleSort('created_date')} className="font-semibold hover:text-teal-800">แจ้งเมื่อ{sortIcon('created_date')}</button></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {loading && rows.length === 0 && (
-                  <TableRow><TableCell colSpan={8} className="py-8 text-center text-slate-400">กำลังโหลด...</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={activeTab === 'department' ? 9 : 8} className="py-8 text-center text-slate-400">กำลังโหลด...</TableCell></TableRow>
                 )}
                 {!loading && rows.length === 0 && (
-                  <TableRow><TableCell colSpan={8} className="py-8 text-center text-slate-400">ไม่พบใบซ่อม</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={activeTab === 'department' ? 9 : 8} className="py-8 text-center text-slate-400">ไม่พบใบซ่อม</TableCell></TableRow>
                 )}
                 {sortedRows.map((r) => (
                   <TableRow key={r.ticket_id} className="cursor-pointer hover:bg-slate-50" onClick={() => navigate(`/repairs/${r.ticket_id}`)}>
@@ -276,6 +283,9 @@ const RepairList: React.FC = () => {
                         : <SlaBadge hours={r.hours_in_status} warn={r.warn_after_hours} />}
                     </TableCell>
                     <TableCell className="max-w-[11rem] truncate align-middle text-sm" title={r.assignee_name || undefined}>{r.assignee_name || '–'}</TableCell>
+                    {activeTab === 'department' && (
+                      <TableCell className="max-w-[10rem] truncate align-middle text-sm">{r.requester_name}</TableCell>
+                    )}
                     <TableCell className="text-center tabular-nums align-middle text-sm">{r.work_days ?? '–'}</TableCell>
                     <TableCell className="whitespace-nowrap align-middle text-xs text-slate-500">{fmtDateTimeTH(r.created_date)}</TableCell>
                   </TableRow>

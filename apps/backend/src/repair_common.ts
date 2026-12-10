@@ -133,6 +133,9 @@ export function techPermission(t: AssetType) {
 export interface CurrentUser {
   person_id: number;
   permissions: string[];
+  /** แผนกของผู้ใช้ (ใช้ดูใบแจ้งซ่อมของทั้งแผนก) */
+  department_id: number | null;
+  department_name: string | null;
 }
 
 export function can(u: CurrentUser, perm: string) {
@@ -170,19 +173,33 @@ export function isRequesterOnly(u: CurrentUser): boolean {
 export async function getCurrentUser(req: Request): Promise<CurrentUser | null> {
   const id = parseInt(String(req.header('x-person-id') || ''), 10);
   if (!id) return null;
-  const { rows } = await mtpPool.query(
-    `SELECT DISTINCT p.permission_key
-       FROM login l
-       JOIN user_roles ur ON ur.login_id = l.login_id
-       JOIN role_permissions rp ON rp.role_id = ur.role_id
-       JOIN permissions p ON p.permission_id = rp.permission_id
-      WHERE l.person_id = $1 AND l.is_active`,
-    [id]
-  );
-  return { person_id: id, permissions: rows.map((r) => r.permission_key as string) };
+  const [perms, person] = await Promise.all([
+    mtpPool.query(
+      `SELECT DISTINCT p.permission_key
+         FROM login l
+         JOIN user_roles ur ON ur.login_id = l.login_id
+         JOIN role_permissions rp ON rp.role_id = ur.role_id
+         JOIN permissions p ON p.permission_id = rp.permission_id
+        WHERE l.person_id = $1 AND l.is_active`,
+      [id]
+    ),
+    mtpPool.query(
+      `SELECT p.department_id, d.name AS department_name
+         FROM person p LEFT JOIN departments d ON d.department_id = p.department_id
+        WHERE p.person_id = $1`,
+      [id]
+    ),
+  ]);
+  return {
+    person_id: id,
+    permissions: perms.rows.map((r) => r.permission_key as string),
+    department_id: (person.rows[0]?.department_id as number | null) ?? null,
+    department_name: (person.rows[0]?.department_name as string | null) ?? null,
+  };
 }
 
-export async function personsWithPermission(client: PoolClient | typeof mtpPool, perm: string): Promise<number[]> {
+export async function personsWithPermission(client: PoolClient | typeof mtpPool, perm: string | string[]): Promise<number[]> {
+  const keys = [...(Array.isArray(perm) ? perm : [perm]), 'all'];
   const { rows } = await client.query(
     `SELECT DISTINCT l.person_id
        FROM login l
@@ -190,7 +207,7 @@ export async function personsWithPermission(client: PoolClient | typeof mtpPool,
        JOIN role_permissions rp ON rp.role_id = ur.role_id
        JOIN permissions p ON p.permission_id = rp.permission_id
       WHERE l.is_active AND p.permission_key = ANY($1)`,
-    [[perm, 'all']]
+    [keys]
   );
   return rows.map((r) => r.person_id as number);
 }

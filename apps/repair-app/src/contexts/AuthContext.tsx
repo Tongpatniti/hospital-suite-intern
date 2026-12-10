@@ -7,6 +7,8 @@ interface User {
   username: string;
   role: 'admin' | 'staff';
   permissions: string[];
+  department_id?: number | null;
+  department_name?: string | null;
 }
 
 interface AuthContextType {
@@ -52,6 +54,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           username: profile.username,
           role: profile.role === 'admin' ? 'admin' : 'staff',
           permissions: profile.permissions || [],
+          department_id: profile.department_id ?? null,
+          department_name: profile.department_name ?? null,
         };
         loginFromSso(ssoUser);
       }

@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ใบแจ้งซ่อม / Repair Request</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;700&display=swap">
+<style>
+/* เอกสารใบแจ้งซ่อมสรุป — ใช้ภาษาเดียวกับ purchase-order.html (กระดาษ A4 เส้นดำ) */
+:root{color-scheme:light;--desk:#eef1f5;--ink:#111827;--line:#1f2937;--soft:#6b7280}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--desk);font:13px/1.4 Sarabun,"TH Sarabun New",Tahoma,sans-serif;color:var(--ink)}
+.bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px max(3vw,16px);background:#fff;border-bottom:1px solid #dbe2ea;box-shadow:0 1px 2px #0f172a0a}
+.bar b{font-size:16px;font-weight:600;margin-inline-end:auto}
+.btn{font:inherit;font-size:14px;min-height:38px;padding:6px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;cursor:pointer}
+.btn:hover{background:#f8fafc;border-color:#94a3b8}
+.wrap{overflow-x:auto;padding:24px 16px 48px}
+.page{width:210mm;min-height:297mm;margin:0 auto;background:#fff;padding:10mm 11mm 9mm;box-shadow:0 2px 12px #0f172a14;display:flex;flex-direction:column;gap:1.6mm}
+.head{display:grid;grid-template-columns:22mm 1fr auto;align-items:start;gap:3mm;border-bottom:1.5px solid var(--line);padding-bottom:2mm}
+.logo{width:19mm;height:19mm;object-fit:contain;display:block}
+.org{font-size:17px;font-weight:600}
+.hl{font-size:11.5px;color:#222}
+.title{font-size:18px;font-weight:700;text-align:right;white-space:nowrap}
+.title small{display:block;font-size:11px;font-weight:400;letter-spacing:.3px}
+.meta{display:flex;flex-wrap:wrap;gap:2mm 6mm;font-size:12.5px}
+.meta b{font-weight:600}
+.boxes{display:grid;grid-template-columns:1fr 1fr;gap:2mm}
+.box{border:1px solid var(--line);border-radius:8px;padding:2mm 3mm;display:flex;flex-direction:column;gap:0.6mm}
+.f{display:grid;grid-template-columns:30mm 1fr;gap:2mm;align-items:baseline}
+.f label{color:#111;font-size:12px}
+.f span{font-weight:500;word-break:break-word}
+h2{font-size:13px;font-weight:700;margin:0;padding-bottom:0.6mm;border-bottom:1px solid var(--line);letter-spacing:.2px}
+h2 small{font-weight:400;color:var(--soft);font-size:10.5px;margin-left:4px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 4mm}
+.block{border:1px solid var(--line);border-radius:8px;padding:1.8mm 3mm;min-height:9mm}
+.block b{font-size:13px}
+.block p{margin:0.8mm 0 0;white-space:pre-line;min-height:3mm}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th,td{border:1px solid #4b5563;padding:2px 5px;vertical-align:top;font-size:11.5px;font-weight:400}
+th{font-weight:600;line-height:1.15}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cost{width:66mm;margin-left:auto}
+.cost td{padding:1px 6px}
+.cost tr.total td{font-weight:700;border-top:1.5px solid var(--line)}
+ol.prog{margin:0;padding-left:5mm;font-size:11.5px}
+ol.prog li{margin-bottom:1.5mm}
+ol.prog .when{color:var(--soft)}
+.sign{display:grid;grid-template-columns:repeat(3,1fr);gap:6mm;margin-top:auto;padding-top:3mm;text-align:center}
+.sign .line{border-bottom:1px dotted #555;height:10mm}
+.sign .cap{font-size:11.5px;margin-top:1mm}
+.foot{font-size:10px;color:var(--soft);text-align:right;margin:0}
+@media print{
+  body{background:#fff}
+  .bar{display:none!important}
+  .wrap{padding:0;overflow:visible}
+  /* @page มีขอบ 10mm อยู่แล้ว ไม่ต้องเว้น padding ของ .page ซ้ำ */
+  .page{box-shadow:none;margin:0;width:auto;min-height:0;padding:0}
+  tr,li{page-break-inside:avoid}
+}
+@page{size:A4;margin:10mm}
+</style>
+</head>
+<body>
+<div class="bar">
+  <b>ใบแจ้งซ่อม / Repair Request</b>
+  <button class="btn" id="printBtn" type="button">พิมพ์ / บันทึก PDF</button>
+</div>
+
+<div class="wrap">
+<div class="page" id="doc">
+  <div class="head">
+    <img class="logo" id="f-logo" alt="โลโก้โรงพยาบาล">
+    <div>
+      <div class="org" id="f-org">โรงพยาบาลมิตรภาพสามัคคี (มูลนิธิท่งเซียเซี่ยงตึ๊ง)</div>
+      <div class="hl">233, 161/27 ถ.แสงศรี ต.หาดใหญ่ อ.หาดใหญ่ จ.สงขลา 90110</div>
+      <div class="hl">โทร 074-801900</div>
+    </div>
+    <div class="title">ใบแจ้งซ่อม<small>REPAIR REQUEST</small></div>
+  </div>
+
+  <div class="meta">
+    <span>เลขที่ <b class="mono" id="f-no">-</b></span>
+    <span>สถานะ <b id="f-status">-</b></span>
+    <span>พิมพ์เมื่อ <b id="f-printed">-</b></span>
+  </div>
+
+  <div class="boxes">
+    <div class="box">
+      <div class="f"><label>ผู้แจ้ง</label><span id="f-requester">-</span></div>
+      <div class="f"><label>แผนกผู้แจ้ง</label><span id="f-reqDept">-</span></div>
+      <div class="f"><label>วันที่แจ้ง</label><span id="f-created">-</span></div>
+      <div class="f"><label>ประเภทงาน</label><span id="f-type">-</span></div>
+    </div>
+    <div class="box">
+      <div class="f"><label>ความเร่งด่วน</label><span id="f-urgency">-</span></div>
+      <div class="f"><label>ประกัน</label><span id="f-warranty">-</span></div>
+      <div class="f"><label>วันที่รับงาน</label><span id="f-accepted">-</span></div>
+      <div class="f"><label>วันที่ปิดงาน</label><span id="f-closed">-</span></div>
+    </div>
+  </div>
+
+  <h2>ข้อมูลครุภัณฑ์ <small>Equipment</small></h2>
+  <div class="grid2">
+    <div class="f"><label>รหัสครุภัณฑ์</label><span class="mono" id="f-assetCode">-</span></div>
+    <div class="f"><label>ชื่อครุภัณฑ์</label><span id="f-assetName">-</span></div>
+    <div class="f"><label>Serial</label><span class="mono" id="f-serial">-</span></div>
+    <div class="f"><label>ยี่ห้อ</label><span id="f-brand">-</span></div>
+    <div class="f"><label>แผนกของครุภัณฑ์</label><span id="f-assetDept">-</span></div>
+    <div class="f"><label>ผู้ดูแล</label><span id="f-custodian">-</span></div>
+    <div class="f"><label>สถานที่</label><span id="f-location">-</span></div>
+    <div class="f"><label>ระยะเวลาที่คาดไว้</label><span id="f-expected">-</span></div>
+  </div>
+
+  <h2>อาการที่แจ้ง <small>Problem</small></h2>
+  <div class="block">
+    <b id="f-title">-</b>
+    <p id="f-desc">-</p>
+  </div>
+
+  <h2>ผู้ดำเนินการ <small>Technicians</small></h2>
+  <div class="boxes">
+    <div class="box">
+      <div class="f"><label>ช่างผู้รับผิดชอบ</label><span id="f-assignee">-</span></div>
+      <div class="f"><label>ผู้ร่วมซ่อม</label><span id="f-coTechs">-</span></div>
+    </div>
+    <div class="box">
+      <div class="f"><label>ผู้ซ่อมเสร็จ</label><span id="f-doneBy">-</span></div>
+      <div class="f"><label>ผู้ตรวจรับ/ปิดงาน</label><span id="f-closedBy">-</span></div>
+    </div>
+  </div>
+
+  <div id="sec-parts">
+  <h2>รายการอะไหล่ <small>Parts</small></h2>
+  <table>
+    <colgroup><col style="width:9mm"><col><col style="width:13mm"><col style="width:11mm"><col style="width:22mm"><col style="width:24mm"><col style="width:30mm"></colgroup>
+    <thead><tr><th>ลำดับ</th><th>รายการ / Part</th><th>จำนวน</th><th>หน่วย</th><th>ราคา/หน่วย</th><th>รวม</th><th>สถานะ / หมายเหตุ</th></tr></thead>
+    <tbody id="parts-body"></tbody>
+  </table>
+  </div>
+
+  <div id="sec-ext">
+  <h2>การซ่อมภายนอก <small>External Repair</small></h2>
+  <table>
+    <colgroup><col><col style="width:26mm"><col style="width:24mm"><col style="width:24mm"><col style="width:22mm"></colgroup>
+    <thead><tr><th>ร้าน / รายละเอียด</th><th>ราคาที่เสนอ</th><th>ค่าซ่อมจริง</th><th>ส่งซ่อม</th><th>รับคืน</th></tr></thead>
+    <tbody id="ext-body"></tbody>
+  </table>
+  </div>
+
+  <div id="sec-po">
+  <h2>ใบสั่งซื้อที่เกี่ยวข้อง <small>Purchase Orders</small></h2>
+  <table>
+    <colgroup><col style="width:32mm"><col><col style="width:26mm"><col style="width:26mm"></colgroup>
+    <thead><tr><th>เลขที่ PO</th><th>ผู้ขาย</th><th>ยอดรวม</th><th>สถานะ</th></tr></thead>
+    <tbody id="po-body"></tbody>
+  </table>
+  </div>
+
+  <div id="sec-progress">
+  <h2>ความคืบหน้าการซ่อม <small>Progress</small></h2>
+  <ol class="prog" id="progress-list"></ol>
+  </div>
+
+  <h2>สรุปค่าใช้จ่าย <small>Cost Summary</small></h2>
+  <table class="cost">
+    <tbody>
+      <tr><td>ค่าอะไหล่</td><td class="num" id="f-partsCost">0.00</td></tr>
+      <tr><td>ค่าซ่อมภายนอก</td><td class="num" id="f-extCost">0.00</td></tr>
+      <tr class="total"><td>รวมทั้งสิ้น (บาท)</td><td class="num" id="f-totalCost">0.00</td></tr>
+    </tbody>
+  </table>
+
+  <h2>ผลการซ่อม <small>Result</small></h2>
+  <div class="block">
+    <b id="f-result">-</b>
+    <p id="f-comment">-</p>
+  </div>
+
+  <div class="sign">
+    <div>
+      <div class="line"></div>
+      <div class="cap">(<span id="f-signRequester">-</span>)</div>
+      <div class="cap">ผู้แจ้งซ่อม</div>
+    </div>
+    <div>
+      <div class="line"></div>
+      <div class="cap">(<span id="f-signTech">-</span>)</div>
+      <div class="cap">ช่างผู้ซ่อม</div>
+    </div>
+    <div>
+      <div class="line"></div>
+      <div class="cap">(<span id="f-signClose">-</span>)</div>
+      <div class="cap">ผู้ตรวจรับ / ผู้ปิดงาน</div>
+    </div>
+  </div>
+
+  <p class="foot">เอกสารนี้พิมพ์จากระบบแจ้งซ่อม · <span id="f-footTime">-</span></p>
+</div>
+</div>
+
+<script>
+document.getElementById('printBtn').addEventListener('click', function () {
+  try { window.print(); } catch (e) { /* noop */ }
+});
+</script>
+</body>
+</html>
