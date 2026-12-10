@@ -26,7 +26,7 @@ import {
 import { linkStatusAttachments, listAttachments } from './repair_attachments';
 import { applyStepData, listExternals, listParts, listPurchaseOrders } from './repair_steps';
 import { listCoTechnicians, listProgressLogs } from './repair_team';
-import { TICKET_COST_SQL } from './repair_history';
+import { EXTERNAL_COST_SQL, PARTS_COST_SQL, TICKET_COST_SQL } from './repair_history';
 
 // ===========================================================================
 // ระบบแจ้งซ่อม (design spec v1.3)
@@ -661,9 +661,8 @@ export function repairRoutes(app: Express) {
                 cb.firstname || ' ' || COALESCE(cb.lastname, '') AS closed_by_name,
                 ev.score, ev.comment,
                 ${TICKET_COST_SQL} AS total_cost,
-                (SELECT COALESCE(SUM(p.qty * COALESCE(p.actual_unit_price, p.estimated_unit_price, 0)), 0)
-                   FROM repair_parts p WHERE p.ticket_id = t.ticket_id AND p.status <> 'CANCELLED')::float AS parts_cost,
-                (SELECT COALESCE(SUM(e.actual_cost), 0) FROM repair_externals e WHERE e.ticket_id = t.ticket_id)::float AS external_cost
+                (${PARTS_COST_SQL})::float AS parts_cost,
+                (${EXTERNAL_COST_SQL})::float AS external_cost
            FROM repair_tickets t
            JOIN person rq ON rq.person_id = t.requester_id
            LEFT JOIN departments dq ON dq.department_id = t.requester_department_id

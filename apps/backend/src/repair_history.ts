@@ -9,6 +9,7 @@ import {
   mtpPool,
   personsWithPermission,
   sendError,
+  TECH_PERMISSIONS,
   visibleTypes,
 } from './repair_common';
 
@@ -20,12 +21,14 @@ import {
 //   GET /api/repair-asset-stats?asset_type=&q=   จำนวนครั้งที่ซ่อมต่อครุภัณฑ์ (นับทุกใบ รวมที่ยกเลิก)
 // ===========================================================================
 
-// ค่าใช้จ่ายต่อใบ = อะไหล่ (ราคาจริง ถ้าไม่มีใช้ราคาประมาณ) + ค่าซ่อมภายนอก
-export const TICKET_COST_SQL = `(
-  COALESCE((SELECT SUM(p.qty * COALESCE(p.actual_unit_price, p.estimated_unit_price, 0))
-              FROM repair_parts p WHERE p.ticket_id = t.ticket_id AND p.status <> 'CANCELLED'), 0)
-  + COALESCE((SELECT SUM(e.actual_cost) FROM repair_externals e WHERE e.ticket_id = t.ticket_id), 0)
-)::float`;
+// ค่าอะไหล่: ราคาจริง ถ้าไม่มีใช้ราคาประมาณ (ไม่นับรายการที่ยกเลิก)
+export const PARTS_COST_SQL = `COALESCE((SELECT SUM(p.qty * COALESCE(p.actual_unit_price, p.estimated_unit_price, 0))
+              FROM repair_parts p WHERE p.ticket_id = t.ticket_id AND p.status <> 'CANCELLED'), 0)`;
+
+export const EXTERNAL_COST_SQL = `COALESCE((SELECT SUM(e.actual_cost) FROM repair_externals e WHERE e.ticket_id = t.ticket_id), 0)`;
+
+// ค่าใช้จ่ายต่อใบ = อะไหล่ + ค่าซ่อมภายนอก
+export const TICKET_COST_SQL = `((${PARTS_COST_SQL}) + (${EXTERNAL_COST_SQL}))::float`;
 
 function pageParams(req: Request) {
   const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
@@ -124,7 +127,7 @@ export function repairHistoryRoutes(app: Express) {
     try {
       const u = await getCurrentUser(req);
       if (!u) throw new HttpError(401, 'ไม่พบผู้ใช้งาน');
-      const isTech = ['computer', 'medical', 'general'].some((t) => can(u, `repair.${t}.tech`));
+      const isTech = TECH_PERMISSIONS.some((perm) => can(u, perm));
       if (!isTech && !can(u, 'repair.supply') && !can(u, 'repair.all')) {
         throw new HttpError(403, 'เฉพาะช่าง พัสดุ หรือผู้ดูแลระบบดูรายงานนี้ได้');
       }
@@ -143,11 +146,7 @@ export function repairHistoryRoutes(app: Express) {
       const to = iso(req.query.to) || today;
       if (from > to) throw new HttpError(400, 'ช่วงวันที่ไม่ถูกต้อง (วันที่เริ่มต้องไม่มากกว่าวันที่สิ้นสุด)');
 
-      const techIds = await personsWithPermission(mtpPool, [
-        'repair.computer.tech',
-        'repair.medical.tech',
-        'repair.general.tech',
-      ]);
+      const techIds = await personsWithPermission(mtpPool, TECH_PERMISSIONS);
       const picked = String(req.query.person_ids || '')
         .split(',')
         .map((v) => Number(v))
@@ -165,9 +164,8 @@ export function repairHistoryRoutes(app: Express) {
            SELECT t.ticket_id, t.ticket_no, t.title, t.status, t.asset_type, t.asset_code_snapshot,
                   t.asset_name_snapshot, t.requester_id, t.assignee_id, t.created_date, t.accepted_date, t.closed_date,
                   ${TICKET_COST_SQL} AS total_cost,
-                  (SELECT COALESCE(SUM(p.qty * COALESCE(p.actual_unit_price, p.estimated_unit_price, 0)), 0)
-                     FROM repair_parts p WHERE p.ticket_id = t.ticket_id AND p.status <> 'CANCELLED')::float AS parts_cost,
-                  (SELECT COALESCE(SUM(e.actual_cost), 0) FROM repair_externals e WHERE e.ticket_id = t.ticket_id)::float AS external_cost
+                  (${PARTS_COST_SQL})::float AS parts_cost,
+                  (${EXTERNAL_COST_SQL})::float AS external_cost
              FROM repair_tickets t
             WHERE t.created_date::date <= $2::date
               AND COALESCE(t.closed_date, t.created_date)::date >= $1::date

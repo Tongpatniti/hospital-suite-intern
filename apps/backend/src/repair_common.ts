@@ -130,6 +130,9 @@ export function techPermission(t: AssetType) {
   return `repair.${t.toLowerCase()}.tech`;
 }
 
+/** สิทธิ์ของช่างทั้ง 3 ประเภท (ใช้ตรวจว่าเป็นช่าง และใช้หาช่างทั้งหมด) */
+export const TECH_PERMISSIONS = ['repair.computer.tech', 'repair.medical.tech', 'repair.general.tech'];
+
 export interface CurrentUser {
   person_id: number;
   permissions: string[];

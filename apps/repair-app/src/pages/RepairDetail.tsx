@@ -438,8 +438,7 @@ const RepairDetail: React.FC = () => {
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => navigate(`/repairs/${t.ticket_id}/print`)}>พิมพ์ใบแจ้งซ่อม</Button>
           <Button variant="outline" onClick={toggleWatch}>{t.is_watching ? 'เลิกติดตาม' : 'ติดตามใบนี้'}</Button>
-          {(isAssignee || isAdminUser || hasPermission(`repair.${t.asset_type.toLowerCase()}.tech`))
-            && ['ACCEPTED', 'IN_PROGRESS'].includes(t.status) && (
+          {(isAssignee || isTechSide) && ['ACCEPTED', 'IN_PROGRESS'].includes(t.status) && (
             <Button variant="outline" onClick={openAssetChange}>ผูก/แก้ไขรหัสครุภัณฑ์</Button>
           )}
           {canManageTeam && (

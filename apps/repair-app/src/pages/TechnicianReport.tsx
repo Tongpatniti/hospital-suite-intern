@@ -300,18 +300,12 @@ const TechnicianReport: React.FC = () => {
       })}
       {(report?.summary ?? []).length > 0 && (
         <div className="tr-sign">
-          <div>
-            <div className="line"></div>
-            <div className="cap">ผู้จัดทำรายงาน</div>
-          </div>
-          <div>
-            <div className="line"></div>
-            <div className="cap">ผู้ตรวจสอบ</div>
-          </div>
-          <div>
-            <div className="line"></div>
-            <div className="cap">ผู้อนุมัติ</div>
-          </div>
+          {['ผู้จัดทำรายงาน', 'ผู้ตรวจสอบ', 'ผู้อนุมัติ'].map((label) => (
+            <div key={label}>
+              <div className="line"></div>
+              <div className="cap">{label}</div>
+            </div>
+          ))}
         </div>
       )}
       <p className="tr-foot">

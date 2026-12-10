@@ -84,17 +84,17 @@ const RepairList: React.FC = () => {
     const role = techRoleLabel(hasPermission);
     const approvalTab: Tab = { key: 'approvals', label: 'รออนุมัติ PO / ราคาซ่อม', params: { status: 'PO_PENDING,EXT_PRICE_PENDING' } };
     // เห็นใบแจ้งซ่อมของทุกคนในแผนกเดียวกัน (เฉพาะผู้ใช้ที่มีแผนก)
-    const deptTab: Tab[] = departmentId
-      ? [{ key: 'department', label: 'แจ้งซ่อมทั้งแผนก', params: { scope: 'department' } }]
-      : [];
+    const deptTab: Tab | null = departmentId
+      ? { key: 'department', label: 'แจ้งซ่อมทั้งแผนก', params: { scope: 'department' } }
+      : null;
     if (hasPermission('repair.po.approve') && !isTech && !isSupply) {
-      return [approvalTab, { key: 'my_requests', label: 'แจ้งซ่อมของฉัน', params: { scope: 'my_requests' } }, ...deptTab];
+      return [approvalTab, { key: 'my_requests', label: 'แจ้งซ่อมของฉัน', params: { scope: 'my_requests' } }, ...(deptTab ? [deptTab] : [])];
     }
     const newTab: Tab = { key: 'NEW', label: `รอ${role}รับงาน`, params: { status: 'NEW' } };
     const list: Tab[] = isTech ? [newTab] : [];
     if (isTech) list.push({ key: 'my_tasks', label: 'งานที่ฉันรับผิดชอบ', params: { scope: 'my_tasks', status: 'open' } });
     if (isRequester) list.push({ key: 'my_requests', label: 'แจ้งซ่อมของฉัน', params: { scope: 'my_requests', status: 'open' } });
-    if (departmentId) list.push({ key: 'department', label: 'แจ้งซ่อมทั้งแผนก', params: { scope: 'department' } });
+    if (deptTab) list.push(deptTab);
     if (!isTech) list.push(newTab);
     if (isRequester) list.push({ key: 'DONE', label: 'รอตรวจรับ', params: { status: 'DONE' } });
     if (isTech) list.push({ key: 'open', label: 'งานที่ยังไม่ปิด', params: { status: 'open' } });
@@ -106,6 +106,8 @@ const RepairList: React.FC = () => {
 
   const [tab, setTab] = useState(tabs[0].key);
   const activeTab = tabs.some((t) => t.key === tab) ? tab : tabs[0].key;
+  // แท็บแผนกมีคอลัมน์ "ผู้แจ้ง" เพิ่มมา 1 คอลัมน์
+  const colSpan = activeTab === 'department' ? 9 : 8;
   const [view, setView] = useState<'mine' | 'all'>('mine');
   const [q, setQ] = useState('');
   const [rows, setRows] = useState<Row[]>([]);
@@ -257,10 +259,10 @@ const RepairList: React.FC = () => {
               </TableHeader>
               <TableBody>
                 {loading && rows.length === 0 && (
-                  <TableRow><TableCell colSpan={activeTab === 'department' ? 9 : 8} className="py-8 text-center text-slate-400">กำลังโหลด...</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={colSpan} className="py-8 text-center text-slate-400">กำลังโหลด...</TableCell></TableRow>
                 )}
                 {!loading && rows.length === 0 && (
-                  <TableRow><TableCell colSpan={activeTab === 'department' ? 9 : 8} className="py-8 text-center text-slate-400">ไม่พบใบซ่อม</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={colSpan} className="py-8 text-center text-slate-400">ไม่พบใบซ่อม</TableCell></TableRow>
                 )}
                 {sortedRows.map((r) => (
                   <TableRow key={r.ticket_id} className="cursor-pointer hover:bg-slate-50" onClick={() => navigate(`/repairs/${r.ticket_id}`)}>
