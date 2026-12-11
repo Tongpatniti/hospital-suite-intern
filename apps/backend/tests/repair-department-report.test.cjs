@@ -1,8 +1,11 @@
 /* eslint-disable no-console */
 /**
- * เทสต์กันบั๊กกลับมา 2 เรื่อง
+ * เทสต์กันบั๊กกลับมา 5 เรื่อง
  *   1) GET /api/repairs?scope=department ต้องเห็นใบซ่อมทุกประเภทของคนในแผนก และไม่ข้ามแผนก
- *   2) GET /api/repair-technician-report ต้องไม่คืนแถวสรุปของช่างที่ไม่มีงาน (เว้นแต่เลือกช่างคนนั้นเอง)
+ *   2) GET /api/repairs (ลิสต์ปกติ) ยังจำกัดตามประเภทที่ผู้ใช้ดูแล
+ *   3) PATCH /api/repairs/:id/asset ผูกรหัสโดยไม่ใส่เหตุผล ใช้ค่าเริ่มต้นและบันทึก ASSET_CHANGED
+ *   4) GET /api/repairs/:id/print-data คิดยอดรวม = อะไหล่ + ค่าซ่อมภายนอก
+ *   5) GET /api/repair-technician-report ต้องไม่คืนแถวสรุปของช่างที่ไม่มีงาน (เว้นแต่เลือกช่างคนนั้นเอง)
  *
  * ต้องมีฐานข้อมูลที่รัน `pnpm --filter backend db:setup` และ `db:setup:repair` แล้ว
  * เทสต์จะสร้างข้อมูลชั่วคราวทั้งหมดใหม่ทุกครั้ง และลบทิ้งเมื่อจบ
@@ -116,15 +119,15 @@ before(async () => {
 
   fx.deptA = await insertDepartment(`ทดสอบแผนก ก ${tag}`);
   fx.deptB = await insertDepartment(`ทดสอบแผนก ข ${tag}`);
-  fx.roleRequester = await insertRole(`test_req_${tag}`, PERMS_REQUEST);
-  fx.roleMedTech = await insertRole(`test_med_${tag}`, PERMS_MED_TECH);
-  fx.roleGenTech = await insertRole(`test_gen_${tag}`, PERMS_GEN_TECH);
-  fx.roleComTech = await insertRole(`test_com_${tag}`, PERMS_COM_TECH);
+  const roleRequester = await insertRole(`test_req_${tag}`, PERMS_REQUEST);
+  const roleMedTech = await insertRole(`test_med_${tag}`, PERMS_MED_TECH);
+  const roleGenTech = await insertRole(`test_gen_${tag}`, PERMS_GEN_TECH);
+  const roleComTech = await insertRole(`test_com_${tag}`, PERMS_COM_TECH);
 
-  fx.requester = await insertUser('requester', fx.deptA, fx.roleRequester);
-  fx.medTech = await insertUser('medtech', fx.deptA, fx.roleMedTech);
-  fx.genTech = await insertUser('gentech', fx.deptB, fx.roleGenTech);
-  fx.comTech = await insertUser('comtech', fx.deptB, fx.roleComTech);
+  fx.requester = await insertUser('requester', fx.deptA, roleRequester);
+  fx.medTech = await insertUser('medtech', fx.deptA, roleMedTech);
+  fx.genTech = await insertUser('gentech', fx.deptB, roleGenTech);
+  fx.comTech = await insertUser('comtech', fx.deptB, roleComTech);
 
   fx.tMedA = await insertTicket(`TEST-${tag}-A-MED`, 'MEDICAL', 'ทดสอบ เครื่องมือแพทย์', fx.requester, fx.deptA);
   fx.tGenA = await insertTicket(`TEST-${tag}-A-GEN`, 'GENERAL', 'ทดสอบ งานทั่วไป', fx.requester, fx.deptA);

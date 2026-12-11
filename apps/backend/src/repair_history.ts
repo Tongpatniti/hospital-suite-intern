@@ -30,6 +30,103 @@ export const EXTERNAL_COST_SQL = `COALESCE((SELECT SUM(e.actual_cost) FROM repai
 // ค่าใช้จ่ายต่อใบ = อะไหล่ + ค่าซ่อมภายนอก
 export const TICKET_COST_SQL = `((${PARTS_COST_SQL}) + (${EXTERNAL_COST_SQL}))::float`;
 
+/** รับเฉพาะวันที่จริง (กัน 2026-02-31 หรือ 2026-13-01) */
+function isoDate(v: unknown): string {
+  const s = String(v || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s ? s : '';
+}
+
+/** ช่วงวันที่ของรีพอร์ท: ค่าเริ่มต้นคือต้นเดือนถึงวันนี้ */
+function reportRange(req: Request): { from: string; to: string } {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const from = isoDate(req.query.from) || `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`;
+  const to = isoDate(req.query.to) || today;
+  if (from > to) throw new HttpError(400, 'ช่วงวันที่ไม่ถูกต้อง (วันที่เริ่มต้องไม่มากกว่าวันที่สิ้นสุด)');
+  return { from, to };
+}
+
+type ReportRow = {
+  person_id: number; ticket_id: number; status: string; parts_cost: number; external_cost: number;
+  total_cost: number; is_assignee: boolean; action_count: number;
+};
+
+/** รายละเอียดงานของช่างแต่ละคนในช่วงวันที่ (หนึ่งแถวต่อหนึ่งคนต่อหนึ่งใบ) */
+async function technicianReportRows(from: string, to: string, personIds: number[]): Promise<ReportRow[]> {
+  if (personIds.length === 0) return [];
+  const { rows } = await mtpPool.query(
+    `WITH scope AS (
+       SELECT t.ticket_id, t.ticket_no, t.title, t.status, t.asset_type, t.asset_code_snapshot,
+              t.asset_name_snapshot, t.requester_id, t.assignee_id, t.created_date, t.accepted_date, t.closed_date,
+              ${TICKET_COST_SQL} AS total_cost,
+              (${PARTS_COST_SQL})::float AS parts_cost,
+              (${EXTERNAL_COST_SQL})::float AS external_cost
+         FROM repair_tickets t
+        WHERE t.created_date::date <= $2::date
+          AND COALESCE(t.closed_date, t.created_date)::date >= $1::date
+     ),
+     work AS (
+       SELECT s.*, w.person_id
+         FROM scope s
+         CROSS JOIN LATERAL (
+           SELECT DISTINCT pid AS person_id FROM (
+             SELECT s.assignee_id AS pid
+             UNION ALL SELECT c.person_id FROM repair_co_technicians c WHERE c.ticket_id = s.ticket_id
+             UNION ALL SELECT h.changed_by FROM repair_status_history h
+                        WHERE h.ticket_id = s.ticket_id AND h.changed_by IS NOT NULL AND h.from_status IS NOT NULL
+           ) x WHERE pid IS NOT NULL
+         ) w
+     )
+     SELECT w.person_id, w.ticket_id, w.ticket_no, w.title, w.status, w.asset_type,
+            w.asset_code_snapshot, w.asset_name_snapshot, w.created_date, w.accepted_date, w.closed_date,
+            w.parts_cost, w.external_cost, w.total_cost,
+            (w.assignee_id = w.person_id) AS is_assignee,
+            (SELECT COUNT(*)::int FROM repair_status_history h
+              WHERE h.ticket_id = w.ticket_id AND h.changed_by = w.person_id
+                AND h.to_status IS DISTINCT FROM h.from_status) AS action_count,
+            (SELECT string_agg(p2.firstname || ' ' || COALESCE(p2.lastname, ''), ', ' ORDER BY p2.firstname)
+               FROM repair_co_technicians c JOIN person p2 ON p2.person_id = c.person_id
+              WHERE c.ticket_id = w.ticket_id) AS co_tech_names
+       FROM work w
+      WHERE w.person_id = ANY($3::int[])
+      ORDER BY w.person_id, w.created_date DESC`,
+    [from, to, personIds]
+  );
+  return rows as ReportRow[];
+}
+
+/** สรุปยอดต่อช่างจากรายละเอียด (แสดงเฉพาะช่างที่มีงาน หรือช่างที่ผู้ใช้เลือกไว้) */
+function summarizeTechnicians(
+  people: { person_id: number; name: string }[],
+  rows: ReportRow[],
+  personIds: number[],
+  picked: number[]
+) {
+  const num = (v: number) => Number(v || 0);
+  return people
+    .filter((p) => personIds.includes(p.person_id))
+    .map((p) => {
+      const mine = rows.filter((r) => r.person_id === p.person_id);
+      const open = mine.filter((r) => !['CLOSED', 'CANCELLED', 'DISPOSAL'].includes(r.status));
+      return {
+        person_id: p.person_id,
+        name: p.name,
+        ticket_count: mine.length,
+        open_count: open.length,
+        closed_count: mine.filter((r) => r.status === 'CLOSED').length,
+        action_count: mine.reduce((s, r) => s + num(r.action_count), 0),
+        parts_cost: mine.reduce((s, r) => s + num(r.parts_cost), 0),
+        external_cost: mine.reduce((s, r) => s + num(r.external_cost), 0),
+        total_cost: mine.reduce((s, r) => s + num(r.total_cost), 0),
+      };
+    })
+    // ไม่ให้เต็มไปด้วยการ์ดยอด 0 ของช่างที่ไม่ได้ทำงานในช่วงนี้
+    .filter((s) => s.ticket_count > 0 || picked.includes(s.person_id));
+}
+
 function pageParams(req: Request) {
   const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
   const pageSize = Math.min(200, Math.max(1, parseInt(String(req.query.page_size || '30'), 10) || 30));
@@ -132,19 +229,7 @@ export function repairHistoryRoutes(app: Express) {
         throw new HttpError(403, 'เฉพาะช่าง พัสดุ หรือผู้ดูแลระบบดูรายงานนี้ได้');
       }
 
-      // รับเฉพาะวันที่จริง (กัน 2026-02-31 หรือ 2026-13-01)
-      const iso = (v: unknown) => {
-        const s = String(v || '').slice(0, 10);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
-        const d = new Date(`${s}T00:00:00Z`);
-        return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s ? s : '';
-      };
-      const now = new Date();
-      const pad = (n: number) => String(n).padStart(2, '0');
-      const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-      const from = iso(req.query.from) || `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`;
-      const to = iso(req.query.to) || today;
-      if (from > to) throw new HttpError(400, 'ช่วงวันที่ไม่ถูกต้อง (วันที่เริ่มต้องไม่มากกว่าวันที่สิ้นสุด)');
+      const { from, to } = reportRange(req);
 
       const techIds = await personsWithPermission(mtpPool, TECH_PERMISSIONS);
       const picked = String(req.query.person_ids || '')
@@ -159,69 +244,13 @@ export function repairHistoryRoutes(app: Express) {
         [techIds]
       );
 
-      const { rows } = personIds.length === 0 ? { rows: [] as Record<string, unknown>[] } : await mtpPool.query(
-        `WITH scope AS (
-           SELECT t.ticket_id, t.ticket_no, t.title, t.status, t.asset_type, t.asset_code_snapshot,
-                  t.asset_name_snapshot, t.requester_id, t.assignee_id, t.created_date, t.accepted_date, t.closed_date,
-                  ${TICKET_COST_SQL} AS total_cost,
-                  (${PARTS_COST_SQL})::float AS parts_cost,
-                  (${EXTERNAL_COST_SQL})::float AS external_cost
-             FROM repair_tickets t
-            WHERE t.created_date::date <= $2::date
-              AND COALESCE(t.closed_date, t.created_date)::date >= $1::date
-         ),
-         work AS (
-           SELECT s.*, w.person_id
-             FROM scope s
-             CROSS JOIN LATERAL (
-               SELECT DISTINCT pid AS person_id FROM (
-                 SELECT s.assignee_id AS pid
-                 UNION ALL SELECT c.person_id FROM repair_co_technicians c WHERE c.ticket_id = s.ticket_id
-                 UNION ALL SELECT h.changed_by FROM repair_status_history h
-                            WHERE h.ticket_id = s.ticket_id AND h.changed_by IS NOT NULL AND h.from_status IS NOT NULL
-               ) x WHERE pid IS NOT NULL
-             ) w
-         )
-         SELECT w.person_id, w.ticket_id, w.ticket_no, w.title, w.status, w.asset_type,
-                w.asset_code_snapshot, w.asset_name_snapshot, w.created_date, w.accepted_date, w.closed_date,
-                w.parts_cost, w.external_cost, w.total_cost,
-                (w.assignee_id = w.person_id) AS is_assignee,
-                (SELECT COUNT(*)::int FROM repair_status_history h
-                  WHERE h.ticket_id = w.ticket_id AND h.changed_by = w.person_id
-                    AND h.to_status IS DISTINCT FROM h.from_status) AS action_count,
-                (SELECT string_agg(p2.firstname || ' ' || COALESCE(p2.lastname, ''), ', ' ORDER BY p2.firstname)
-                   FROM repair_co_technicians c JOIN person p2 ON p2.person_id = c.person_id
-                  WHERE c.ticket_id = w.ticket_id) AS co_tech_names
-           FROM work w
-          WHERE w.person_id = ANY($3::int[])
-          ORDER BY w.person_id, w.created_date DESC`,
-        [from, to, personIds]
+      const rows = await technicianReportRows(from, to, personIds);
+      const summary = summarizeTechnicians(
+        people as { person_id: number; name: string }[],
+        rows,
+        personIds,
+        picked
       );
-
-      type Row = {
-        person_id: number; ticket_id: number; status: string; parts_cost: number; external_cost: number;
-        total_cost: number; is_assignee: boolean; action_count: number;
-      };
-      const summary = people
-        .filter((p) => personIds.includes(p.person_id as number))
-        .map((p) => {
-          const mine = (rows as Row[]).filter((r) => r.person_id === p.person_id);
-          const open = mine.filter((r) => !['CLOSED', 'CANCELLED', 'DISPOSAL'].includes(r.status));
-          const num = (v: number) => Number(v || 0);
-          return {
-            person_id: p.person_id,
-            name: p.name,
-            ticket_count: mine.length,
-            open_count: open.length,
-            closed_count: mine.filter((r) => r.status === 'CLOSED').length,
-            action_count: mine.reduce((s, r) => s + num(r.action_count), 0),
-            parts_cost: mine.reduce((s, r) => s + num(r.parts_cost), 0),
-            external_cost: mine.reduce((s, r) => s + num(r.external_cost), 0),
-            total_cost: mine.reduce((s, r) => s + num(r.total_cost), 0),
-          };
-        })
-        // แสดงเฉพาะช่างที่มีงานในช่วงนี้ (หรือช่างที่ผู้ใช้เลือกไว้) เพื่อไม่ให้เต็มไปด้วยการ์ดยอด 0
-        .filter((s) => s.ticket_count > 0 || picked.includes(s.person_id));
 
       res.json({
         success: true,

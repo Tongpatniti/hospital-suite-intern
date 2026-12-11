@@ -176,28 +176,28 @@ export function isRequesterOnly(u: CurrentUser): boolean {
 export async function getCurrentUser(req: Request): Promise<CurrentUser | null> {
   const id = parseInt(String(req.header('x-person-id') || ''), 10);
   if (!id) return null;
-  const [perms, person] = await Promise.all([
-    mtpPool.query(
-      `SELECT DISTINCT p.permission_key
-         FROM login l
-         JOIN user_roles ur ON ur.login_id = l.login_id
-         JOIN role_permissions rp ON rp.role_id = ur.role_id
-         JOIN permissions p ON p.permission_id = rp.permission_id
-        WHERE l.person_id = $1 AND l.is_active`,
-      [id]
-    ),
-    mtpPool.query(
-      `SELECT p.department_id, d.name AS department_name
-         FROM person p LEFT JOIN departments d ON d.department_id = p.department_id
-        WHERE p.person_id = $1`,
-      [id]
-    ),
-  ]);
+  // query เดียว: สิทธิ์จาก login/role + แผนกจาก person (person ไม่มีก็ยังคืนผู้ใช้ที่มีสิทธิ์)
+  const { rows } = await mtpPool.query(
+    `SELECT p.department_id, d.name AS department_name,
+            COALESCE((
+              SELECT array_agg(DISTINCT pm.permission_key)
+                FROM login l
+                JOIN user_roles ur ON ur.login_id = l.login_id
+                JOIN role_permissions rp ON rp.role_id = ur.role_id
+                JOIN permissions pm ON pm.permission_id = rp.permission_id
+               WHERE l.person_id = x.person_id AND l.is_active
+            ), '{}') AS permissions
+       FROM (SELECT $1::int AS person_id) x
+       LEFT JOIN person p ON p.person_id = x.person_id
+       LEFT JOIN departments d ON d.department_id = p.department_id`,
+    [id]
+  );
+  const row = rows[0];
   return {
     person_id: id,
-    permissions: perms.rows.map((r) => r.permission_key as string),
-    department_id: (person.rows[0]?.department_id as number | null) ?? null,
-    department_name: (person.rows[0]?.department_name as string | null) ?? null,
+    permissions: (row?.permissions as string[]) ?? [],
+    department_id: (row?.department_id as number | null) ?? null,
+    department_name: (row?.department_name as string | null) ?? null,
   };
 }
 

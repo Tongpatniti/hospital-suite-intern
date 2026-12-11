@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import ticketHtml from '../../../../repair-ticket.html?raw';
-import { fmtDateTimeTH, fmtMoney } from '../lib/format';
+import { fmtDateTH, fmtDateTimeTH, fmtMoney } from '../lib/format';
 import { ASSET_TYPE_LABEL, CLOSE_RESULT_LABEL, PART_STATUS_LABEL, STATUS_LABEL, URGENCY_LABEL, type AssetType } from '../lib/repair';
 import { PO_STATUS_LABEL, type SavedPo } from '../lib/po';
 import type { External, Part } from './StepForms';
@@ -132,8 +132,8 @@ function fillDocument(doc: Document, data: PrintData) {
       <td>${esc(e.vendor_name || e.suggested_vendor || '-')}${e.is_warranty ? ' (อยู่ในประกัน)' : ''}${e.reason ? `<br>${esc(e.reason)}` : ''}</td>
       <td class="num">${money(e.quoted_price)}</td>
       <td class="num">${money(e.actual_cost)}</td>
-      <td>${esc(e.sent_date ? fmtDateTimeTH(e.sent_date).split(' ')[0] : '-')}</td>
-      <td>${esc(e.return_date ? fmtDateTimeTH(e.return_date).split(' ')[0] : '-')}</td>
+      <td>${esc(fmtDateTH(e.sent_date))}</td>
+      <td>${esc(fmtDateTH(e.return_date))}</td>
     </tr>`).join('');
   }
 

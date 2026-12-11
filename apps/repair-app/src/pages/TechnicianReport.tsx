@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { toast } from '@repo/ui/use-toast';
 import api, { errorMessage } from '../lib/api';
 import { ASSET_TYPE_LABEL, STATUS_LABEL, type AssetType } from '../lib/repair';
-import { fmtDateTimeTH, fmtMoney } from '../lib/format';
+import { fmtDateTH, fmtDateTimeTH, fmtMoney } from '../lib/format';
 
 interface Tech { person_id: number; name: string }
 interface Summary {
@@ -29,6 +29,26 @@ const firstOfMonth = () => {
   const d = new Date();
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-01`;
 };
+
+/** ปุ่มเลือกช่วงวันที่ลัด — คืน [ตั้งแต่วันที่, ถึงวันที่] เป็น YYYY-MM-DD */
+const RANGE_PRESETS: { label: string; range: () => [string, string] }[] = [
+  { label: 'เดือนนี้', range: () => [firstOfMonth(), ymd(new Date())] },
+  {
+    label: '30 วันล่าสุด',
+    range: () => {
+      const d = new Date();
+      d.setDate(d.getDate() - 29);
+      return [ymd(d), ymd(new Date())];
+    },
+  },
+  {
+    label: 'ปีนี้',
+    range: () => {
+      const d = new Date();
+      return [`${d.getFullYear()}-01-01`, ymd(d)];
+    },
+  },
+];
 
 /** รีพอร์ทผลงานช่าง เลือกช่วงวันที่และแยกตามช่าง */
 const TechnicianReport: React.FC = () => {
@@ -82,7 +102,7 @@ const TechnicianReport: React.FC = () => {
     setPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  const rangeText = `${fmtDateTimeTH(`${from} 00:00`).split(' ')[0]} – ${fmtDateTimeTH(`${to} 00:00`).split(' ')[0]}`;
+  const rangeText = `${fmtDateTH(from)} – ${fmtDateTH(to)}`;
   const pickedText = picked.length === 0
     ? 'ช่างทุกคน'
     : (report?.technicians ?? []).filter((t) => picked.includes(t.person_id)).map((t) => t.name).join(', ');
@@ -178,12 +198,19 @@ const TechnicianReport: React.FC = () => {
               <Input id="to" type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-[170px]" />
             </div>
             <div className="flex gap-2">
-              {[
-                { label: 'เดือนนี้', fn: () => { setFrom(firstOfMonth()); setTo(ymd(new Date())); } },
-                { label: '30 วันล่าสุด', fn: () => { const d = new Date(); d.setDate(d.getDate() - 29); setFrom(ymd(d)); setTo(ymd(new Date())); } },
-                { label: 'ปีนี้', fn: () => { const d = new Date(); setFrom(`${d.getFullYear()}-01-01`); setTo(ymd(d)); } },
-              ].map((b) => (
-                <Button key={b.label} variant="outline" size="sm" onClick={b.fn}>{b.label}</Button>
+              {RANGE_PRESETS.map(({ label, range }) => (
+                <Button
+                  key={label}
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const [start, end] = range();
+                    setFrom(start);
+                    setTo(end);
+                  }}
+                >
+                  {label}
+                </Button>
               ))}
             </div>
           </div>
@@ -285,8 +312,8 @@ const TechnicianReport: React.FC = () => {
                           {r.co_tech_names && <div className="text-xs text-slate-400">ผู้ร่วมซ่อม: {r.co_tech_names}</div>}
                         </TableCell>
                         <TableCell className="text-sm">{STATUS_LABEL[r.status] || r.status}</TableCell>
-                        <TableCell className="whitespace-nowrap text-xs text-slate-500">{fmtDateTimeTH(r.accepted_date).split(' ')[0]}</TableCell>
-                        <TableCell className="whitespace-nowrap text-xs text-slate-500">{fmtDateTimeTH(r.closed_date).split(' ')[0]}</TableCell>
+                        <TableCell className="whitespace-nowrap text-xs text-slate-500">{fmtDateTH(r.accepted_date)}</TableCell>
+                        <TableCell className="whitespace-nowrap text-xs text-slate-500">{fmtDateTH(r.closed_date)}</TableCell>
                         <TableCell className="text-center tabular-nums text-sm">{r.action_count}</TableCell>
                         <TableCell className="text-right tabular-nums text-sm">{fmtMoney(r.total_cost)}</TableCell>
                       </TableRow>
