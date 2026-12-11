@@ -177,7 +177,11 @@ export async function getCurrentUser(req: Request): Promise<CurrentUser | null> 
   const id = parseInt(String(req.header('x-person-id') || ''), 10);
   if (!id) return null;
   // query เดียว: สิทธิ์จาก login/role + แผนกจาก person (person ไม่มีก็ยังคืนผู้ใช้ที่มีสิทธิ์)
-  const { rows } = await mtpPool.query(
+  const { rows } = await mtpPool.query<{
+    department_id: number | null;
+    department_name: string | null;
+    permissions: string[];
+  }>(
     `SELECT p.department_id, d.name AS department_name,
             COALESCE((
               SELECT array_agg(DISTINCT pm.permission_key)
@@ -192,12 +196,13 @@ export async function getCurrentUser(req: Request): Promise<CurrentUser | null> 
        LEFT JOIN departments d ON d.department_id = p.department_id`,
     [id]
   );
+  // query คืน 1 แถวเสมอ (มาจาก (SELECT $1::int) + LEFT JOIN)
   const row = rows[0];
   return {
     person_id: id,
-    permissions: (row?.permissions as string[]) ?? [],
-    department_id: (row?.department_id as number | null) ?? null,
-    department_name: (row?.department_name as string | null) ?? null,
+    permissions: row.permissions,
+    department_id: row.department_id,
+    department_name: row.department_name,
   };
 }
 

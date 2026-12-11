@@ -49,9 +49,13 @@ function reportRange(req: Request): { from: string; to: string } {
   return { from, to };
 }
 
+/** แถวรายละเอียดจาก SQL — ส่งถึง frontend ทั้งหมด ส่วนสรุปใช้เฉพาะฟิลด์ตัวเลข */
 type ReportRow = {
-  person_id: number; ticket_id: number; status: string; parts_cost: number; external_cost: number;
-  total_cost: number; is_assignee: boolean; action_count: number;
+  person_id: number; ticket_id: number; ticket_no: string; title: string; status: string; asset_type: string;
+  asset_code_snapshot: string | null; asset_name_snapshot: string | null;
+  created_date: string; accepted_date: string | null; closed_date: string | null;
+  parts_cost: number; external_cost: number; total_cost: number;
+  is_assignee: boolean; action_count: number; co_tech_names: string | null;
 };
 
 /** รายละเอียดงานของช่างแต่ละคนในช่วงวันที่ (หนึ่งแถวต่อหนึ่งคนต่อหนึ่งใบ) */
@@ -105,22 +109,21 @@ function summarizeTechnicians(
   personIds: number[],
   picked: number[]
 ) {
-  const num = (v: number) => Number(v || 0);
   return people
     .filter((p) => personIds.includes(p.person_id))
     .map((p) => {
       const mine = rows.filter((r) => r.person_id === p.person_id);
-      const open = mine.filter((r) => !['CLOSED', 'CANCELLED', 'DISPOSAL'].includes(r.status));
+      const sum = (pick: (r: ReportRow) => number) => mine.reduce((s, r) => s + Number(pick(r) || 0), 0);
       return {
         person_id: p.person_id,
         name: p.name,
         ticket_count: mine.length,
-        open_count: open.length,
+        open_count: mine.filter((r) => !['CLOSED', 'CANCELLED', 'DISPOSAL'].includes(r.status)).length,
         closed_count: mine.filter((r) => r.status === 'CLOSED').length,
-        action_count: mine.reduce((s, r) => s + num(r.action_count), 0),
-        parts_cost: mine.reduce((s, r) => s + num(r.parts_cost), 0),
-        external_cost: mine.reduce((s, r) => s + num(r.external_cost), 0),
-        total_cost: mine.reduce((s, r) => s + num(r.total_cost), 0),
+        action_count: sum((r) => r.action_count),
+        parts_cost: sum((r) => r.parts_cost),
+        external_cost: sum((r) => r.external_cost),
+        total_cost: sum((r) => r.total_cost),
       };
     })
     // ไม่ให้เต็มไปด้วยการ์ดยอด 0 ของช่างที่ไม่ได้ทำงานในช่วงนี้
@@ -238,19 +241,14 @@ export function repairHistoryRoutes(app: Express) {
         .filter((v) => Number.isInteger(v) && v > 0);
       const personIds = picked.length > 0 ? picked.filter((id) => techIds.includes(id)) : techIds;
 
-      const { rows: people } = await mtpPool.query(
+      const { rows: people } = await mtpPool.query<{ person_id: number; name: string }>(
         `SELECT person_id, firstname || ' ' || COALESCE(lastname, '') AS name
            FROM person WHERE person_id = ANY($1::int[]) ORDER BY firstname, lastname`,
         [techIds]
       );
 
       const rows = await technicianReportRows(from, to, personIds);
-      const summary = summarizeTechnicians(
-        people as { person_id: number; name: string }[],
-        rows,
-        personIds,
-        picked
-      );
+      const summary = summarizeTechnicians(people, rows, personIds, picked);
 
       res.json({
         success: true,
