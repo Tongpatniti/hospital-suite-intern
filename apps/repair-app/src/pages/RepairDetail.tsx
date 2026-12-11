@@ -421,7 +421,12 @@ const RepairDetail: React.FC = () => {
   const pendingPos = t.purchase_orders.filter((po) => po.status === 'PENDING');
   const assetChoices = assetOptions.filter((a) => a.asset_type === t.asset_type);
   const selectedAsset = assetChoices.find((a) => String(a.asset_id) === assetChangeTo);
-  const selectedAssetBlocked = !!selectedAsset?.open_ticket_no;
+  // ปิดปุ่มยืนยันเมื่อระบบรู้อยู่แล้วว่าผูกไม่ได้: มีใบซ่อมค้าง หรือเลือกครุภัณฑ์เดิม
+  const assetChangeUnchanged = (assetChangeTo === '' ? null : Number(assetChangeTo)) === (t.asset_id ?? null);
+  const selectedOpenTicket = selectedAsset?.open_ticket_no && selectedAsset.open_ticket_no !== t.ticket_no
+    ? selectedAsset.open_ticket_no
+    : null;
+  const selectedAssetBlocked = !!selectedOpenTicket || assetChangeUnchanged;
 
   return (
     <div className="space-y-4">
@@ -760,13 +765,17 @@ const RepairDetail: React.FC = () => {
               {assetChoices.length === 0 && (
                 <p className="text-xs text-slate-400">ไม่พบครุภัณฑ์ที่ค้นหา</p>
               )}
-              {selectedAsset && (
-                <p className={cn('text-xs', selectedAsset.open_ticket_no ? 'text-amber-700' : 'text-emerald-700')}>
-                  {selectedAsset.open_ticket_no
-                    ? `เครื่องนี้มีใบซ่อมค้างอยู่ ${selectedAsset.open_ticket_no} จะผูกไม่ได้จนกว่าจะปิดใบนั้น`
-                    : 'เครื่องนี้ยังไม่มีใบซ่อมค้าง ผูกได้เลย'}
+              {selectedOpenTicket ? (
+                <p className="text-xs text-amber-700">
+                  {`เครื่องนี้มีใบซ่อมค้างอยู่ ${selectedOpenTicket} จะผูกไม่ได้จนกว่าจะปิดใบนั้น`}
                 </p>
-              )}
+              ) : assetChangeUnchanged ? (
+                <p className="text-xs text-slate-400">
+                  {t.asset_id ? 'ใบซ่อมนี้ผูกกับครุภัณฑ์นี้อยู่แล้ว' : 'เลือกครุภัณฑ์ก่อนกดยืนยัน'}
+                </p>
+              ) : selectedAsset ? (
+                <p className="text-xs text-emerald-700">เครื่องนี้ยังไม่มีใบซ่อมค้าง ผูกได้เลย</p>
+              ) : null}
             </div>
             <div className="space-y-1">
               <Label htmlFor="assetChangeReason">เหตุผล (ไม่บังคับ)</Label>
