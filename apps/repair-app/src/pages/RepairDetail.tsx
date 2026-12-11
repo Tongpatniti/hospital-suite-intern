@@ -421,6 +421,7 @@ const RepairDetail: React.FC = () => {
   const pendingPos = t.purchase_orders.filter((po) => po.status === 'PENDING');
   const assetChoices = assetOptions.filter((a) => a.asset_type === t.asset_type);
   const selectedAsset = assetChoices.find((a) => String(a.asset_id) === assetChangeTo);
+  const selectedAssetBlocked = !!selectedAsset?.open_ticket_no;
 
   return (
     <div className="space-y-4">
@@ -780,7 +781,7 @@ const RepairDetail: React.FC = () => {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setAssetChangeOpen(false)}>ยกเลิก</Button>
-            <Button onClick={submitAssetChange} className="bg-teal-700 hover:bg-teal-800">ยืนยัน</Button>
+            <Button onClick={submitAssetChange} disabled={selectedAssetBlocked} className="bg-teal-700 hover:bg-teal-800">ยืนยัน</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
