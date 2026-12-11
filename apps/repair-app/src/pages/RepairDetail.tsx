@@ -192,6 +192,8 @@ const RepairDetail: React.FC = () => {
     department_name?: string | null;
     open_ticket_no?: string | null;
   }[]>([]);
+  // asset_id ที่เลือกในหน้าต่างผูกรหัส (null = "ไม่มีรหัสครุภัณฑ์")
+  const pickedAssetId = assetChangeTo === '' ? null : Number(assetChangeTo);
   const [coTechPick, setCoTechPick] = useState('');
   const [progressNote, setProgressNote] = useState('');
   const { user, hasPermission } = useAuth();
@@ -422,7 +424,6 @@ const RepairDetail: React.FC = () => {
   const pendingPos = t.purchase_orders.filter((po) => po.status === 'PENDING');
   const assetChoices = assetOptions.filter((a) => a.asset_type === t.asset_type);
   const selectedAsset = assetChoices.find((a) => String(a.asset_id) === assetChangeTo);
-  const pickedAssetId = assetChangeTo === '' ? null : Number(assetChangeTo);
   const assetChange = assetChangeState({
     ticketAssetId: t.asset_id ?? null,
     ticketNo: t.ticket_no,
