@@ -257,6 +257,51 @@ test('GET /api/repairs/:id/print-data คิดยอดรวม = อะไห
   );
 });
 
+test('หน้าต่างผูกรหัส: API ปฏิเสธครุภัณฑ์เดิมและครุภัณฑ์ที่มีใบซ่อมค้าง (ตรงกับกฎปิดปุ่ม)', async () => {
+  // ใบ A กับ B ใช้ครุภัณฑ์เดียวกันคนละใบ และใบ C ยังไม่มีรหัส
+  const assetDup = await insertAsset(`TEST-${tag}-DUP-ASSET`, 'ทดสอบ ครุภัณฑ์ใบซ้ำ', 1, fx.deptA);
+  const tA = await insertTicket(`TEST-${tag}-DUP-A`, 'MEDICAL', 'ทดสอบ ผูกซ้ำ A', fx.requester, fx.deptA);
+  const tB = await insertTicket(`TEST-${tag}-DUP-B`, 'MEDICAL', 'ทดสอบ ผูกซ้ำ B', fx.requester, fx.deptA);
+  const tC = await insertTicket(`TEST-${tag}-DUP-C`, 'MEDICAL', 'ทดสอบ ไม่มีรหัส', fx.requester, fx.deptA);
+  for (const id of [tA, tB, tC]) {
+    await db.mtpPool.query(
+      `UPDATE repair_tickets SET assignee_id = $1, status = 'ACCEPTED', accepted_date = NOW(), status_entered_at = NOW()
+        WHERE ticket_id = $2`,
+      [fx.medTech, id]
+    );
+  }
+
+  const first = await apiPatch(`/api/repairs/${tA}/asset`, fx.medTech, { asset_id: assetDup });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+
+  // UI ปิดปุ่มเมื่อเลือกครุภัณฑ์เดิม — backend ต้องตอบ 400 ไม่ใช่ 200
+  const same = await apiPatch(`/api/repairs/${tA}/asset`, fx.medTech, { asset_id: assetDup });
+  assert.equal(same.status, 400);
+  assert.match(same.body.message, /ครุภัณฑ์เดิม/);
+
+  // UI ปิดปุ่มเมื่อเครื่องมีใบซ่อมค้าง — backend ต้องตอบ 409 พร้อมเลขใบ
+  const conflict = await apiPatch(`/api/repairs/${tB}/asset`, fx.medTech, { asset_id: assetDup });
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.body.code, 'OPEN_TICKET_EXISTS');
+  assert.match(conflict.body.message, new RegExp(`TEST-${tag}-DUP-A`), 'ต้องบอกเลขใบที่ค้าง');
+
+  // UI ปิดปุ่มเมื่อยังไม่เลือกครุภัณฑ์ทั้งที่ใบยังไม่มีรหัส — backend ต้องตอบ 400
+  const none = await apiPatch(`/api/repairs/${tC}/asset`, fx.medTech, {});
+  assert.equal(none.status, 400);
+
+  // ลิสต์ครุภัณฑ์ต้องบอกเลขใบที่ค้าง เพื่อให้ UI ปิดปุ่มได้ก่อนกด (และใบของตัวเองต้องปรากฏในลิสต์)
+  const list = await api(`/api/repair-assets?q=${encodeURIComponent(`TEST-${tag}-DUP-ASSET`)}`, fx.medTech);
+  assert.equal(list.status, 200);
+  const row = list.body.data.find((a) => a.asset_id === assetDup);
+  assert.ok(row, 'ต้องเห็นครุภัณฑ์ที่เพิ่งผูกในลิสต์');
+  assert.equal(row.open_ticket_no, `TEST-${tag}-DUP-A`);
+
+  // เลือกเครื่องที่ยังไม่มีใบซ่อมค้าง ต้องผูกได้
+  const assetFree = await insertAsset(`TEST-${tag}-FREE-ASSET`, 'ทดสอบ ครุภัณฑ์ว่าง', 1, fx.deptA);
+  const free = await apiPatch(`/api/repairs/${tC}/asset`, fx.medTech, { asset_id: assetFree });
+  assert.equal(free.status, 200, JSON.stringify(free.body));
+});
+
 test('รีพอร์ทช่างไม่คืนแถวสรุปของช่างที่ไม่มีงาน และเคารพ person_ids', async () => {
   const res = await api('/api/repair-technician-report', fx.medTech);
   assert.equal(res.status, 200);

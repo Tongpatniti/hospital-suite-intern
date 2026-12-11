@@ -31,6 +31,7 @@ import { ExternalFields, ExternalSummary, PartsForm, PartsTable, type External, 
 import { PurchaseOrderDocument } from '../components/PurchaseOrderDocument';
 import { PO_STATUS_LABEL, fmtMoney, type SavedPo } from '../lib/po';
 import { emptyExternal, emptyPart, filledParts, partsReady, type ExternalForm, type PartRow } from '../lib/stepForms';
+import { assetChangeState } from '../lib/assetChange';
 
 interface History {
   history_id: number;
@@ -421,19 +422,13 @@ const RepairDetail: React.FC = () => {
   const pendingPos = t.purchase_orders.filter((po) => po.status === 'PENDING');
   const assetChoices = assetOptions.filter((a) => a.asset_type === t.asset_type);
   const selectedAsset = assetChoices.find((a) => String(a.asset_id) === assetChangeTo);
-  // ผูกไม่ได้: มีใบซ่อมค้าง หรือเลือกครุภัณฑ์เดิม
   const pickedAssetId = assetChangeTo === '' ? null : Number(assetChangeTo);
-  const assetChangeUnchanged = pickedAssetId === (t.asset_id ?? null);
-  const openTicketNo = selectedAsset?.open_ticket_no;
-  const selectedOpenTicket = openTicketNo && openTicketNo !== t.ticket_no ? openTicketNo : null;
-  const assetChangeBlocked = !!selectedOpenTicket || assetChangeUnchanged;
-  const assetChangeHint = selectedOpenTicket
-    ? { text: `เครื่องนี้มีใบซ่อมค้างอยู่ ${selectedOpenTicket} จะผูกไม่ได้จนกว่าจะปิดใบนั้น`, tone: 'text-amber-700' }
-    : assetChangeUnchanged
-      ? { text: t.asset_id ? 'ใบซ่อมนี้ผูกกับครุภัณฑ์นี้อยู่แล้ว' : 'เลือกครุภัณฑ์ก่อนกดยืนยัน', tone: 'text-slate-400' }
-      : selectedAsset
-        ? { text: 'เครื่องนี้ยังไม่มีใบซ่อมค้าง ผูกได้เลย', tone: 'text-emerald-700' }
-        : null;
+  const assetChange = assetChangeState({
+    ticketAssetId: t.asset_id ?? null,
+    ticketNo: t.ticket_no,
+    selectedId: pickedAssetId,
+    selectedAsset,
+  });
 
   return (
     <div className="space-y-4">
@@ -772,8 +767,8 @@ const RepairDetail: React.FC = () => {
               {assetChoices.length === 0 && (
                 <p className="text-xs text-slate-400">ไม่พบครุภัณฑ์ที่ค้นหา</p>
               )}
-              {assetChangeHint && (
-                <p className={cn('text-xs', assetChangeHint.tone)}>{assetChangeHint.text}</p>
+              {assetChange.hint && (
+                <p className={cn('text-xs', assetChange.hint.tone)}>{assetChange.hint.text}</p>
               )}
             </div>
             <div className="space-y-1">
@@ -789,7 +784,7 @@ const RepairDetail: React.FC = () => {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setAssetChangeOpen(false)}>ยกเลิก</Button>
-            <Button onClick={submitAssetChange} disabled={assetChangeBlocked} className="bg-teal-700 hover:bg-teal-800">ยืนยัน</Button>
+            <Button onClick={submitAssetChange} disabled={assetChange.blocked} className="bg-teal-700 hover:bg-teal-800">ยืนยัน</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
