@@ -153,7 +153,7 @@ const PAGE_H = 16838;
 const MARGIN = 1134; // 2 ซม.
 const CONTENT_TWIPS = PAGE_W - MARGIN * 2;
 const EMU_PER_TWIP = 635;
-const MAX_IMG_EMU = Math.round(CONTENT_TWIPS * 0.98) * EMU_PER_TWIP;
+const MAX_IMG_EMU = Math.round(CONTENT_TWIPS * 0.98 * EMU_PER_TWIP);
 
 function buildDocument(blocks) {
   const media = [];
@@ -164,7 +164,7 @@ function buildDocument(blocks) {
     if (b.type === 'h') {
       const style = b.level === 1 ? 'Title' : `Heading${Math.min(b.level - 1, 3)}`;
       const size = b.level === 1 ? 44 : b.level === 2 ? 32 : 28;
-      const color = b.level === 1 ? '0F766E' : '0F766E';
+      const color = '0F766E';
       paras.push(`<w:p><w:pPr><w:pStyle w:val="${style}"/><w:spacing w:before="${
         b.level === 1 ? 0 : 320}" w:after="120"/><w:keepNext/></w:pPr>${runs(b.text, { bold: true, color, size })}</w:p>`);
     } else if (b.type === 'p') {

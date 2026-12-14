@@ -1,5 +1,5 @@
 /**
- * แปลง คู่มือ.md เป็น HTML ใช้ร่วมกันทั้งการสร้าง PDF และ DOCX
+ * แปลง คู่มือ.md เป็น HTML ใช้ร่วมกันทั้งการสร้าง PDF
  * ใช้เฉพาะรูปแบบที่ คู่มือ.md ใช้จริง: หัวข้อ, รายการมีลำดับ/ไม่มีลำดับ, ภาพ, อ้างอิง, เส้นคั่น
  */
 const fs = require('node:fs');
@@ -63,36 +63,12 @@ const PRINT_CSS = `
   a{color:#0f766e;text-decoration:none}
 `;
 
-/** CSS สำหรับให้ Word อ่าน (ไม่ใช้ break-inside และกำหนดความกว้างภาพเป็น px) */
-const DOCX_CSS = `
-  body{font-family:'Sarabun','Tahoma',sans-serif;font-size:12pt;line-height:1.5;color:#1e293b}
-  h1{font-size:22pt;color:#0f766e}
-  h2{font-size:17pt;color:#0f766e}
-  h3{font-size:14pt}
-  p{margin:6pt 0}
-  li{margin:3pt 0}
-  blockquote{background:#fffbeb;color:#78350f;padding:6pt 10pt}
-  img{width:640px;border:1px solid #cbd5e1}
-  hr{border:0;border-top:1px dashed #94a3b8}
-  a{color:#0f766e}
-`;
-
-/**
- * คืน HTML ของคู่มือ
- * @param {{css?: string, absoluteImageSrc?: boolean}} opts
- */
-function manualHtml(opts = {}) {
-  const css = opts.css || PRINT_CSS;
-  let body = mdToHtml(fs.readFileSync(SOURCE, 'utf8'));
-  if (opts.absoluteImageSrc) {
-    // Word ต้องได้พาธเต็ม จึงไม่ใช้ <base>
-    const prefix = `file:///${ROOT.replace(/\\/g, '/')}/`;
-    body = body.replace(/src="(?!file:|https?:)([^"]+)"/g, (_m, p1) => `src="${prefix}${p1.replace(/^\.?\//, '')}"`);
-  }
-  const base = opts.absoluteImageSrc ? '' : `<base href="file:///${ROOT.replace(/\\/g, '/')}/">`;
+function manualHtml() {
+  const body = mdToHtml(fs.readFileSync(SOURCE, 'utf8'));
+  const base = `<base href="file:///${ROOT.replace(/\\/g, '/')}/">`;
   return `<!doctype html><html lang="th"><head><meta charset="utf-8">
 <title>คู่มือการใช้งานระบบแจ้งซ่อม</title>${base}
-<style>${css}</style></head><body>${body}</body></html>`;
+<style>${PRINT_CSS}</style></head><body>${body}</body></html>`;
 }
 
-module.exports = { manualHtml, mdToHtml, ROOT, SOURCE };
+module.exports = { manualHtml, ROOT, SOURCE };
