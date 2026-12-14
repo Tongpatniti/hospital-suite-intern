@@ -133,7 +133,7 @@ const MainLayout: React.FC = () => {
         </nav>
         <div className="p-4 border-t space-y-2 bg-slate-50/50">
           <a
-            href={`${import.meta.env.BASE_URL}manual/repair-manual.pdf`}
+            href={`${import.meta.env.BASE_URL}manual/repair-manual.pdf?v=2`}
             download="คู่มือการใช้งานระบบแจ้งซ่อม.pdf"
             className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-white hover:text-teal-800"
           >
