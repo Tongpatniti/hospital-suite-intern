@@ -12,7 +12,8 @@
     "backend": "pnpm --filter backend dev",
     "hub": "pnpm --filter hub dev",
     "example": "pnpm --filter example-app dev",
-    "repair": "pnpm --filter repair-app dev"
+    "repair": "pnpm --filter repair-app dev",
+    "manual:pdf": "node scripts/build-manual-pdf.cjs"
   },
   "keywords": [],
   "author": "",
